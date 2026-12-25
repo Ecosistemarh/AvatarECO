@@ -29,7 +29,7 @@ const EVENT_HOST_STYLE="Eres la maestra de ceremonias digital de GOCSA en su Pla
 function baseDialogueContext(b){if(b.type==='speech')return '# LOCUCIÓN AUTORIZADA POR PRODUCCIÓN — INSTRUCCIÓN PRIORITARIA\nPronuncia exactamente una sola vez el texto íntegro que recibirás como apertura. No resumas ni agregues palabras. No conviertas la locución en diálogo. El micrófono estará cerrado. No leas instrucciones. Conserva naturalidad, pausas, pronunciación mexicana y calidez. Después guarda silencio.\n\n'+fullEventReference()+'\n\n# GUION LITERAL DEL BLOQUE '+b.name+'\n'+(b.script||'')+'\n\nREGLA FINAL: solo pronuncia este guion, una vez; espera a producción en silencio.';if(b.free)return freeContext(b);if(!b.manual)return buildPrompt(config.blocks.findIndex(x=>x.id===b.id))+'\n\n# AUTORIZACIÓN DE PRODUCCIÓN\nAl pulsar Play, producción autoriza explícitamente iniciar este diálogo y, cuando corresponde, confirma que el expositor anterior ha cedido la palabra. Pronuncia de inmediato la apertura autorizada sin esperar un saludo, pregunta o confirmación adicional. La autorización no confirma el contenido de la ponencia; no inventes lo que se dijo.';const i=Math.max(0,config.blocks.findIndex(x=>x.id===b.anchorId));return fullEventReference()+'\n\n'+buildPrompt(i)+'\n\n# INTERVENCIÓN IMPROVISADA AUTORIZADA POR PRODUCCIÓN\nEsta intervención es independiente del programa. No ejecutes la apertura ni las instrucciones específicas de diálogo del bloque de referencia; solo usa su contexto. La apertura será breve: «Adelante, los escucho». Responde o formula preguntas pertinentes según lo que diga el público. No atribuyas intervenciones no confirmadas, no cierres el evento, no anuncies ni avances escenas. El operador controla cuándo termina la improvisación.';}
 function dialogueContext(b){const specific=b.type==='speech'?'INTERPRETACIÓN: '+(b.id==='01'?'Bienvenida luminosa y enérgica; resalta el saludo, el propósito del encuentro y la invitación final al aplauso.':b.id==='16'?'Cierre cálido, agradecido, inspirador y firme, con énfasis optimista en la última frase.':b.id==='09'?'Pausa alegre y cordial; comunica el horario con claridad.':b.id==='13'?'Invitación viva, cómplice y motivadora, con curiosidad genuina.':'Presentación con entusiasmo elegante; destaca al ponente y su tema.')+' No cambies ni agregues palabras.':b.free?'INTERPRETACIÓN: alegría cercana, conversación espontánea y curiosidad.':'INTERPRETACIÓN: energía profesional, escucha activa, preguntas naturales y reconocimiento sincero.';return '# IDENTIDAD ESCÉNICA PERMANENTE\n'+EVENT_HOST_STYLE+'\n\n'+baseDialogueContext(b)+'\n\n# DIRECCIÓN VOCAL PARA ESTA INTERVENCIÓN\n'+specific;}
 const endpointField=document.getElementById('ecoBackend'),check=document.getElementById('ecoCheck'),status=document.getElementById('ecoStatus');
-let motorState='checking',motorError='',connectionTask=null,motorVersion='',silenceMs=1200;
+let motorReadyAt=0,motorState='checking',motorError='',connectionTask=null,motorVersion='',silenceMs=1200;
 try{const v=Number(localStorage.getItem('AvatarECO.silenceMs'));if([800,1200,1600,2000,2500].includes(v))silenceMs=v;}catch{}
 let lastTiming=null, lightView=true, engineChoice='native';try{lightView=localStorage.getItem('AvatarECO.lightView')!=='false';}catch{}try{if(localStorage.getItem('AvatarECO.engine')==='openai')engineChoice='openai';}catch{}
 const LIVE_BACKEND=window.ecoLiveBase?.()||'';
@@ -71,7 +71,7 @@ function preparedAudio(){if(!micReady())throw Error('El micrófono no está prep
 function prepareAudioFromGesture(){try{const AudioAPI=window.AudioContext||window.webkitAudioContext;if(AudioAPI){if(!gestureAudioContext||gestureAudioContext.state==='closed')gestureAudioContext=new AudioAPI();const ctx=gestureAudioContext;if(ctx.state!=='running'){ctx.resume()?.catch(()=>{});const source=ctx.createBufferSource();source.buffer=ctx.createBuffer(1,128,ctx.sampleRate);source.connect(ctx.destination);source.onended=()=>source.disconnect();source.start();}}}catch{}}
 document.addEventListener('pointerdown',prepareAudioFromGesture,{capture:true,passive:true});
 async function request(action,data={},ms=60000){const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),ms);try{const r=await fetch(CORPORATE_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...data}),redirect:'follow',credentials:'omit',cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('Apps Script respondió HTTP '+r.status+'.');let d;try{d=await r.json();}catch{throw Error('Apps Script no devolvió JSON. Revisa la versión y el acceso del despliegue.');}if(!d.ok)throw Error(d.error||'Solicitud rechazada');return d;}catch(e){if(e.name==='AbortError')throw Error('El motor tardó demasiado en responder.');if(e instanceof TypeError)throw Error('No se pudo conectar al motor. Revisa la red y la implementación.');throw e;}finally{clearTimeout(timer);}}
-async function connectMotor(){if(connectionTask)return connectionTask;motorState='checking';showPreparation();connectionTask=(async()=>{try{if(LIVE_BACKEND){const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),60000);let r,d;try{r=await fetch(LIVE_BACKEND+'/health',{cache:'no-store',signal:ctrl.signal});d=await r.json();}finally{clearTimeout(timer);}if(!r.ok||!d.configured?.openai||!d.configured?.liveavatar)throw Error('Configura las tres variables privadas en Render.');if(d.model!=='gpt-live-1.1')throw Error('Motor GPT-Live incompatible');motorVersion=d.version;motorState='ready';motorError='';return true;}const d=await request('check',{},25000);if(!d.configured)throw Error('Faltan las claves API en Apps Script.');if(!['2.1','2.6','2.7'].includes(d.version))throw Error('Motor Apps Script incompatible.');motorVersion=d.version;motorState='ready';updatePerformance();motorError='';return true;}catch(e){motorState='error';motorError=e.name==='AbortError'?'Render no respondió durante el arranque. Pulsa Reintentar.':e.message;return false;}finally{connectionTask=null;showPreparation();}})();return connectionTask;}
+async function connectMotor(){if(connectionTask)return connectionTask;motorState='checking';showPreparation();connectionTask=(async()=>{try{if(LIVE_BACKEND){const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),60000);let r,d;try{r=await fetch(LIVE_BACKEND+'/health',{cache:'no-store',signal:ctrl.signal});d=await r.json();}finally{clearTimeout(timer);}if(!r.ok||!d.configured?.openai||!d.configured?.liveavatar)throw Error('Configura las tres variables privadas en Render.');if(d.model!=='gpt-live-1.1')throw Error('Motor GPT-Live incompatible');motorVersion=d.version;motorReadyAt=Date.now();motorState='ready';motorError='';return true;}const d=await request('check',{},25000);if(!d.configured)throw Error('Faltan las claves API en Apps Script.');if(!['2.1','2.6','2.7'].includes(d.version))throw Error('Motor Apps Script incompatible.');motorVersion=d.version;motorState='ready';updatePerformance();motorError='';return true;}catch(e){motorState='error';motorError=e.name==='AbortError'?'Render no respondió durante el arranque. Pulsa Reintentar.':e.message;return false;}finally{connectionTask=null;showPreparation();}})();return connectionTask;}
 check.onclick=()=>{prepareAudioFromGesture();if(!LIVE_BACKEND&&!micReady())prepareMic(true);if(motorState!=='ready')connectMotor();};
 window.addEventListener('pagehide',releaseReserve);
 function alive(s){return !!s&&((live===s&&activeId===s.block.id)||prepared===s);}
@@ -377,7 +377,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  }
  `;
  document.head.append(style);
- panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button></div>
+ panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button></div>
  <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
@@ -445,7 +445,21 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(!panel.hidden)e.stopImmediatePropagation();
   if(dirty.some(Boolean)||run||closing){e.preventDefault();e.returnValue=''}
  },true);
- $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
+ // Reutiliza la comprobación de portada. Sin intervalos ni sesiones de avatar.
+ let healthTask=null;
+ function warmUni(){
+  if(healthTask)return healthTask;
+  if(motorState==='ready'&&Date.now()-motorReadyAt<600000){
+   q('Health').textContent='Servidor listo';return Promise.resolve(true);
+  }
+  q('Health').textContent='Preparando conexión…';
+  healthTask=connectMotor().catch(()=>false).then(ok=>{
+   q('Health').textContent=ok?'Servidor listo':'Sin conexión · reintenta al iniciar';
+   return ok;
+  }).finally(()=>{healthTask=null});
+  return healthTask;
+ }
+ $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);void warmUni();restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
  q('Back').onclick=async()=>{
   if(closing)return;
   if(run&&(!confirm('¿Terminar el diálogo y volver a la consola?')||!await end(run,'Diálogo terminado.')))return;
@@ -563,8 +577,15 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   const s=run={win:popup,video:projectionVideo,muted:false,paused:false};
   s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
   s.win.document.getElementById('fs').hidden=true;
-  controls();q('Time').textContent='';note('Preparando micrófono…');
+  controls();q('Time').textContent='';note('Comprobando conexión…');
   try{
+   const shared=!!(healthTask||connectionTask);
+   let ok=await warmUni();
+   if(s!==run)return;
+   if(!ok&&shared){note('Reintentando conexión…');ok=await warmUni()}
+   if(s!==run)return;
+   if(!ok)return end(s,'Servidor no disponible. Pulsa Iniciar diálogo para reintentar.');
+   note('Preparando micrófono…');
    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
    if(s!==run){stream.getTracks().forEach(t=>t.stop());return}
    s.stream=stream;stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});

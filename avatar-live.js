@@ -331,47 +331,126 @@ showStandby('Producción preparada');document.body.classList.remove('eco-booting
 showPreparation();if(!LIVE_BACKEND)prepareMic().catch(()=>{});connectMotor().catch(()=>{});if(!LIVE_BACKEND)void loadSDK().catch(()=>{});
 window.addEventListener('beforeunload',()=>{releaseReserve();try{gestureAudioContext?.close()?.catch(()=>{});}catch{}});
 if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.github.io'){
- const panel=document.createElement('dialog');
- panel.id='uniPanel';
- panel.style.cssText='width:min(760px,93vw);border:1px solid #799095;border-radius:18px;padding:22px;background:#102b35;color:white;max-height:92dvh;overflow:auto';
- panel.innerHTML=`<div class="row"><strong style="font-size:20px;flex:1">UniECO Sofía</strong><button id="uProject">Abrir proyección ↗</button><button id="uBack">Volver</button></div>
- <p><button id="uEvent">Evento</button> <button id="uFacts">Conocimiento</button></p>
- <label id="uLabel" for="uText"></label>
- <textarea id="uText" autocomplete="off" spellcheck="false" maxlength="16000" style="display:block;width:100%;height:29vh;margin:10px 0;background:white;color:#16303b;padding:12px;line-height:1.45"></textarea>
- <div class="row"><button id="uSave">Guardar aquí</button><button id="uLoad">Recuperar</button><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
- <p style="font-size:13px">Solo cambia la pestaña seleccionada. Usa información apta para el público. Al iniciar, ambos textos se envían al motor de voz. La pausa silencia entrada y salida, la sesión sigue abierta.</p>
- <div class="row"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uMic">Silenciar micrófono</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div><p id="uStatus" role="status"></p><small id="uTime"></small>`;
+ const panel=document.createElement('section');
+ panel.id='uniPanel';panel.hidden=true;
+ const style=document.createElement('style');
+ style.textContent=`
+ body.uniPage{overflow:hidden;background:#f3f5f8;min-width:0}
+ body.uniPage>:not(#uniPanel){display:none!important}
+ #uniPanel[hidden]{display:none!important}
+ #uniPanel{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:var(--ink);text-align:left}
+ #uniPanel .uBar{background:#202530;color:white;padding:17px 3.5vw;display:flex;align-items:center;gap:15px}
+ #uniPanel .uMark{background:var(--red);font-weight:800;letter-spacing:-.6px;font-size:16px;border-radius:11px;padding:12px 8px}
+ #uniPanel .uTitle{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.4px}
+ #uniPanel .uSub{color:#c6ccd6;font-size:13px;margin-top:2px}
+ #uniPanel #uBack{background:transparent;color:#fff;border-color:#555d6a}
+ #uniPanel .uEditor{width:min(1120px,93%);margin:0 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:clamp(14px,3vh,36px) 0 18px;gap:16px}
+ #uniPanel .uTools,#uniPanel .uControls,#uniPanel .uFoot{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+ #uniPanel .uTabs{display:flex;gap:24px;border-bottom:1px solid #cfd5df}
+ #uniPanel .uTabs button{border:none;border-bottom:3px solid transparent;background:none;padding:9px 2px 13px;font-size:17px;color:#596274;border-radius:0}
+ #uniPanel .uTabs button[aria-pressed=true]{color:var(--red);border-color:var(--red)}
+ #uniPanel #uSaved{align-self:center;margin-left:auto;color:#47566b;font-size:13px}
+ #uniPanel #uLabel{flex:1;font-weight:500;color:#47566b;font-size:14px}
+ #uniPanel .uTools button{font-size:13px;padding:7px 12px}
+ #uniPanel #uClear{color:#ae1028;background:transparent;border-color:transparent}
+ #uniPanel #uText{background:white;flex:1;resize:none;min-height:180px;width:100%;border:1px solid #d2d8e2;border-radius:12px;padding:24px 28px;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202530;box-shadow:0 2px 4px #10203005}
+ #uniPanel #uText:focus{outline:2px solid #66758b;outline-offset:2px}
+ #uniPanel .uHint{font-size:12px;color:#576477}
+ #uniPanel .uFoot{background:white;border-top:1px solid var(--line);padding:18px 3.5vw max(18px,env(safe-area-inset-bottom));gap:14px}
+ #uniPanel .uState{flex:1;min-width:180px;font-size:14px}
+ #uniPanel #uStatus{font-weight:600}
+ #uniPanel #uTime{color:#596274}
+ @media(max-width:780px){
+ #uniPanel .uBar{gap:9px;padding:12px 3.5vw;flex-wrap:wrap}
+ #uniPanel .uTitle{font-size:18px}
+ #uniPanel .uSub,#uniPanel .uMark{display:none}
+ #uniPanel button,#uniPanel .uTools button{padding:8px;font-size:12px}
+ #uniPanel .uTabs{gap:12px;flex-wrap:wrap}
+ #uniPanel .uTabs button{font-size:14px}
+ #uniPanel #uSaved{font-size:11px}
+ #uniPanel #uLabel{flex-basis:100%}
+ #uniPanel #uText{padding:14px;min-height:145px}
+ #uniPanel .uEditor{gap:10px}
+ #uniPanel .uFoot{padding-top:10px;gap:8px}
+ #uniPanel .uState{font-size:12px;flex-basis:100%}
+ #uniPanel .uControls{display:grid;width:100%;grid-template-columns:1fr 1fr;gap:6px}
+ }
+ `;
+ document.head.append(style);
+ panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button></div>
+ <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
+ <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
+ <textarea id="uText" autocomplete="off" spellcheck="false" maxlength="16000"></textarea>
+ <div class="uHint">Guardado automático en este navegador, sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
+ <div class="uFoot"><div class="uState"><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div>
+ <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uMic">Silenciar micrófono</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  document.body.append(panel);
  const q=id=>panel.querySelector('#u'+id),note=s=>q('Status').textContent=s;
- const texts=['Papel de Sofía y nombre del anfitrión\nSaludo y audiencia\nSeñal de cesión\nDuración, estilo y preguntas',''];
+ const texts=['',''];
  const names=['Evento','Conocimiento'],dirty=[false,false],key=i=>'AvatarECO.uni.v1.'+i;
  let tab=0,run=null,closing=false;
+ const last=[],status=['',''];
+ function indicator(){
+  const other=1-tab;
+  q('Saved').textContent=status[tab]+(dirty[other]?' · '+names[other]+' sin guardar':'');
+ }
+ function restore(i){
+  if(dirty[i])return;
+  try{
+   const value=localStorage.getItem(key(i));
+   last[i]=value;texts[i]=value??'';status[i]=value===null?'Sin texto guardado':'Guardado';
+  }catch{status[i]='Almacenamiento no disponible';}
+ }
+ function persist(i,remove=false){
+  try{
+   const current=localStorage.getItem(key(i));
+   if(current!==last[i]&&current!==texts[i]){
+    if(!remove)dirty[i]=true;
+    status[i]='Cambió en otra ventana. Exporta tus cambios y recarga.';return;
+   }
+   if(remove)localStorage.removeItem(key(i));else localStorage.setItem(key(i),texts[i]);
+   const expected=remove?null:texts[i];
+   if(localStorage.getItem(key(i))!==expected)throw Error();
+   last[i]=expected;dirty[i]=false;status[i]=remove?'Borrado':'Guardado';
+   if(remove){texts[i]='';q('Text').value='';}
+  }catch{
+   if(!remove)dirty[i]=true;
+   status[i]=remove?'No se pudo borrar':'No se pudo guardar';
+  }finally{indicator();}
+ }
  function choose(i){
-  tab=i;q('Text').value=texts[i];q('Label').textContent=i?'Temas, fuentes, hechos confirmados y pendientes. Solo información, sin órdenes.':'Define el papel, el saludo, la audiencia, la señal, la duración y el estilo.';
+  restore(i);
+  tab=i;indicator();q('Text').placeholder=i?'Agrega los temas, las fuentes y los datos que Sofía puede consultar…':'Describe cómo quieres que Sofía participe en el encuentro…';q('Text').value=texts[i];q('Label').textContent=i?'Temas, fuentes, hechos confirmados y pendientes. Solo información, sin órdenes.':'Define el papel, el saludo, la audiencia, la señal, la duración y el estilo.';
   ['Event','Facts'].forEach((x,j)=>{q(x).classList.toggle('primary',j===i);q(x).setAttribute('aria-pressed',String(i===j));});
  }
  function controls(){
-  for(const id of ['Start','Text','Import','Load','Clear','File','Back'])q(id).disabled=!!run||closing;
-  q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;
+  for(const id of ['Start','Text','Import','Clear','File'])q(id).disabled=!!run||closing;
+  q('Back').disabled=closing;q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;
   q('Pause').textContent=run?.paused?'Reanudar':'Pausar';
   q('Mic').textContent=run?.muted?'Activar micrófono':'Silenciar micrófono';
  }
- q('Text').oninput=()=>{texts[tab]=q('Text').value;dirty[tab]=true};
+ q('Text').oninput=()=>{texts[tab]=q('Text').value;persist(tab)};
  q('Event').onclick=()=>choose(0);q('Facts').onclick=()=>choose(1);
- function replace(i,t,saved=false){
+ function replace(i,t){
   if(run||closing||i!==tab||!t?.trim()||t.length>16000)return note('Selecciona texto válido de hasta 16 000 caracteres en la pestaña correcta.');
-  if(texts[i]&&!confirm('¿Reemplazar solo '+names[i]+'? Se perderán cambios sin guardar.'))return;
-  texts[i]=t;dirty[i]=!saved;choose(i);note(names[i]+' cargado.');
+  if(texts[i]&&!confirm('¿Reemplazar solo '+names[i]+'? Se sustituirá el texto actual.'))return;
+  texts[i]=t;q('Text').value=t;persist(i);note('Revisa Evento y Conocimiento antes de iniciar.');
  }
- q('Save').onclick=()=>{if(confirm('¿Guardar y sobrescribir '+names[tab]+' sin cifrar en este navegador? Otras páginas del mismo dominio podrían leerlo. Usa solo una computadora de confianza.'))try{localStorage.setItem(key(tab),texts[tab]);dirty[tab]=false;note('Guardado localmente.')}catch{note('No se pudo guardar.')}};
- q('Load').onclick=()=>{try{replace(tab,localStorage.getItem(key(tab)),true)}catch{note('Almacenamiento no disponible.')}};
- q('Clear').onclick=()=>{if(confirm('¿Eliminar '+names[tab]+' del editor y su copia local?')){try{localStorage.removeItem(key(tab))}catch{return note('No se pudo borrar la copia local.')}texts[tab]='';dirty[tab]=false;choose(tab);note('Borrado.')}};
+ q('Clear').onclick=()=>{if(confirm('¿Eliminar solo '+names[tab]+' del editor y de este navegador?'))persist(tab,true)};
  q('Import').onclick=()=>q('File').click();
  q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>64000||!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{replace(i,await f.text())}catch{note('Lectura fallida.')}};
  q('Export').onclick=()=>{if(!confirm('¿Descargar únicamente '+names[tab]+' como texto privado sin cifrar?'))return;const a=document.createElement('a');a.download=names[tab]+'-ECO.txt';a.href=URL.createObjectURL(new Blob([texts[tab]],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
- window.addEventListener('beforeunload',e=>{if(dirty.some(Boolean)||run){e.preventDefault();e.returnValue=''}});
- $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);choose(tab);controls();note('Carga Evento y Conocimiento o recupera cada texto guardado.');panel.showModal()};
- q('Back').onclick=()=>panel.close();panel.oncancel=e=>{if(run||closing)e.preventDefault()};
+ const originalTitle=document.title;
+ window.addEventListener('beforeunload',e=>{
+  if(!panel.hidden)e.stopImmediatePropagation();
+  if(dirty.some(Boolean)||run||closing){e.preventDefault();e.returnValue=''}
+ },true);
+ $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
+ q('Back').onclick=async()=>{
+  if(closing)return;
+  if(run&&(!confirm('¿Terminar el diálogo y volver a la consola?')||!await end(run,'Diálogo terminado.')))return;
+  panel.hidden=true;document.body.classList.remove('uniPage');document.title=originalTitle;$('tabUni').focus();
+ };
  q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else popup.focus()};
  function sync(){
   run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused;
@@ -386,13 +465,17 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
   clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
   if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');
-  try{await s.bridge?.stop()}catch{reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
-  closing=false;showStandby();controls();note(reason);
+  let confirmed=true;try{await s.bridge?.stop()}catch{confirmed=false;reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
+  closing=false;showStandby();controls();note(reason);return confirmed;
  }
  q('End').onclick=()=>end(run,'Diálogo terminado.');
  q('Mic').onclick=()=>{run.muted=!run.muted;sync()};
  q('Pause').onclick=()=>{run.paused=!run.paused;sync()};
- window.addEventListener('pagehide',()=>end(run,'Sesión cerrada.'));
+ window.addEventListener('pagehide',()=>{
+  if(panel.hidden)return;
+  void end(run,'Sesión cerrada.');
+  try{if(popup&&!popup.closed)popup.close()}catch{}
+ });
  q('Start').onclick=async()=>{
   if(run||closing||texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
   if(!ensureProjection())return note('Abre la proyección primero.');
@@ -400,7 +483,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   const s=run={win:popup,video:projectionVideo,muted:false,paused:false};
   s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
   s.win.document.getElementById('fs').hidden=true;
-  controls();q('Time').textContent='';note('Preparando acceso y micrófono…');
+  controls();q('Time').textContent='';note('Preparando micrófono…');
   try{
    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
    if(s!==run){stream.getTracks().forEach(t=>t.stop());return}

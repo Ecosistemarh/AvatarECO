@@ -5,30 +5,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function deadline(p,ms,label){let t;return Promise.race([p,new Promise((_,reject)=>{t=setTimeout(()=>reject(Error(label)),ms);})]).finally(()=>clearTimeout(t));}
 const institutional=()=>location.origin==='https://ecosistemarh.github.io';
 const official='https://avatereco-live.onrender.com';
-function operatorAccess(signal){
- return new Promise((resolve,reject)=>{
-  if(signal.aborted)return reject(Error('Preparación cancelada'));
-  const dialog=document.createElement('dialog');
-  dialog.innerHTML='<form autocomplete="off"><label>Acceso de producción ECO<br><input type="password" required autocomplete="off" autocapitalize="none" autofocus></label><p><button type="submit">Continuar</button> <button type="button">Cancelar</button></p></form>';
-  const field=dialog.querySelector('input');
-  function finish(value){
-   field.value='';signal.removeEventListener('abort',cancel);dialog.remove();
-   if(value)resolve(value);else reject(Error('Preparación cancelada'));
-  }
-  const cancel=()=>finish('');
-  dialog.oncancel=cancel;dialog.querySelector('button[type=button]').onclick=cancel;
-  dialog.querySelector('form').onsubmit=e=>{e.preventDefault();finish(field.value);};
-  signal.addEventListener('abort',cancel,{once:true});
-  document.body.append(dialog);dialog.showModal();
- });
-}
 function baseUrl(){
  if(institutional())return official;
  const v=new URL(location.href).searchParams.get('liveBackend');
  if(v){const u=new URL(v);if(u.protocol!=='https:')throw Error('El motor requiere HTTPS');return u.origin;}
  return location.hostname==='avatereco-live.onrender.com'?location.origin:'https://avatereco-live.onrender.com';
 }
-async function post(base,path,body,signal){const r=await fetch(base+path,{method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
+async function post(base,path,body,signal,keepalive=false){const r=await fetch(base+path,{keepalive,method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
 function encode(bytes){let s='';for(let i=0;i<bytes.length;i++)s+=String.fromCharCode(bytes[i]);return btoa(s);}
 class EcoLiveBridge{
  constructor({base,context,mic,audioContext,onEvent,onError}){
@@ -41,12 +24,11 @@ class EcoLiveBridge{
   this.mode=options.mode==='unieco'?'unieco':options.mode==='santa'?'santa':'event';
   if(institutional()){
    if(this.base!==official)throw Error('Destino no autorizado');
-   options={...options,operatorAccess:await operatorAccess(this.abort.signal)};
   }
   if(this.mode==='unieco')this.uniRequested=true;
   const start=performance.now(), d=await post(this.base,'/api/live/prepare',options,this.abort.signal);
   this.handle=d.handle;if(this.closed&&this.mode==='unieco'){
-   const late=await post(this.base,'/api/live/stop',{handle:d.handle},AbortSignal.timeout(18000));
+   const late=await post(this.base,'/api/live/stop',{handle:d.handle},AbortSignal.timeout(18000),true);
    if(late?.closed!==true)throw Error('Cierre remoto no confirmado');
    throw Error('Preparación cancelada');
   }if(this.closed){await post(this.base,'/api/live/stop',{handle:d.handle}).catch(()=>{});throw Error('Preparación cancelada');}
@@ -159,13 +141,13 @@ class EcoLiveBridge{
    this.closed=true;this.abort.abort();this.silenceOutput();
    this.uniStopTask=(async()=>{
     try{
-     await this.stopVoice({localOnly:true});
+     const local=this.stopVoice({localOnly:true});
      if(!this.handle){
       if(this.uniRequested)throw Error('Preparación pendiente');
       return;
      }
      // Mantener el canal de control hasta que el servidor procese el cierre.
-     const result=await post(this.base,'/api/live/stop',{handle:this.handle},AbortSignal.timeout(18000));
+     const [result]=await Promise.all([post(this.base,'/api/live/stop',{handle:this.handle},AbortSignal.timeout(18000),true),local]);
      if(result?.closed!==true)throw Error('Cierre remoto no confirmado');
     }finally{
      for(const n of this.gainNodes||[])try{n?.disconnect();}catch{}

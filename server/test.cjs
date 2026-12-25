@@ -109,13 +109,7 @@ test('AvatarECO institucional separa eventos, legado y Santa sin iniciar proveed
  process.env={...before,AVATAR_ECO_ID:original,AVATAR_SANTA_ID:santa,OPENAI_API_KEY:uuid(),LIVEAVATAR_API_KEY:uuid()};
  t.after(()=>{process.env=before});
  delete process.env.ECO_MIS_CURSOS_AVATAR_ID;
- const access=uuid();
- const prep=(Origin,mode='event',operatorAccess=access)=>fetch(url+'/api/live/prepare',{method:'POST',headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify({mode,demo:true,durationMinutes:1,avatar_id:original,operatorAccess})});
- delete process.env.AVATAR_ECO_OPERATOR_ACCESS;
- assert.equal((await prep(eco)).status,403);
- process.env.AVATAR_ECO_OPERATOR_ACCESS=access;
- assert.equal((await prep(eco,'event','')).status,403);
- assert.equal((await prep(eco,'santa',uuid())).status,403);
+ const prep=(Origin,mode='event')=>fetch(url+'/api/live/prepare',{method:'POST',headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify({mode,demo:true,durationMinutes:1,avatar_id:original})});
  assert.equal(active.size,0);
  assert.equal((await prep(eco)).status,503);
  assert.equal((await prep(eco+'.invalid')).status,403);
@@ -132,17 +126,16 @@ test('AvatarECO institucional separa eventos, legado y Santa sin iniciar proveed
  }
 });
 
-test('UniECO admite solo origen institucional y operador, sin apertura ni guion del cliente',async t=>{
- const uuid=require('node:crypto').randomUUID,origin='https://ecosistemarh.github.io',access=uuid();
+test('UniECO admite solo origen institucional sin contraseña, sin apertura ni guion del cliente',async t=>{
+ const uuid=require('node:crypto').randomUUID,origin='https://ecosistemarh.github.io';
  const old=process.env,local=global.fetch;
- process.env={...old,OPENAI_API_KEY:uuid(),LIVEAVATAR_API_KEY:uuid(),ECO_MIS_CURSOS_AVATAR_ID:uuid(),AVATAR_ECO_OPERATOR_ACCESS:access};
+ process.env={...old,OPENAI_API_KEY:uuid(),LIVEAVATAR_API_KEY:uuid(),ECO_MIS_CURSOS_AVATAR_ID:uuid()};
  let sent;
  global.fetch=async (u,o)=>{sent=JSON.parse(o.body).session;return {ok:false,status:503}};
  t.after(()=>{global.fetch=local;process.env=old});
  const post=(path,body,Origin=origin)=>local(url+'/api/live/'+path,{method:'POST',headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
- const cfg={mode:'unieco',operatorAccess:access};
+ const cfg={mode:'unieco'};
  assert.equal((await post('prepare',cfg,'https://ascenzotech.github.io')).status,403);
- assert.equal((await post('prepare',{mode:'unieco'})).status,403);
  const {handle}=await (await post('prepare',cfg)).json();
  const item=active.get(handle);assert.equal(item.mode,'unieco');
  item.avatar={ready:true,setVoiceToken(){},close(){}};
@@ -154,7 +147,6 @@ test('UniECO admite solo origen institucional y operador, sin apertura ni guion 
  assert.equal(sent.input,undefined);assert.equal(sent.store,false);
  assert.doesNotMatch(sent.instructions,/NO_LEER/);
  assert.match(sent.instructions,/Tema de prueba/);assert.match(sent.instructions,/Encuentro de prueba/);
- assert.equal(JSON.stringify(sent).includes(access),false);
  await require('./server.cjs').stop(handle);
 });
 

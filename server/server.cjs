@@ -3,7 +3,7 @@
 const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
-const {randomBytes,timingSafeEqual}=require('node:crypto');
+const {randomBytes}=require('node:crypto');
 const {WebSocketServer,WebSocket}=require('ws');
 const {createAvatar,avatarConfigured}=require('./avatar-lite.cjs');
 const {createDirectAudio}=require('./direct-audio.cjs');
@@ -15,12 +15,6 @@ const OPENAI='https://api.openai.com/v1/live/sessions';
 const MODEL='gpt-live-1.1';
 const ORIGIN='https://ascenzotech.github.io';
 const INSTITUTION='https://ecosistemarh.github.io';
-function authorizedOperator(value){
- const expected=process.env.AVATAR_ECO_OPERATOR_ACCESS;
- if(!expected||expected.trim().length<32||typeof value!=='string'||value.length>512)return false;
- const a=Buffer.from(expected),b=Buffer.from(value);
- return a.length===b.length&&timingSafeEqual(a,b);
-}
 function avatarEnv(mode,origin){
  if(mode==='santa')return santaEnv();
  if(origin!==INSTITUTION)return process.env;
@@ -90,7 +84,6 @@ async function handler(req,res){
   if(pathname==='/api/live/stop'){return send(res,200,{closed:await stop(String(body.handle||''))});}
   if(pathname==='/api/live/voice-stop'){const item=active.get(String(body.handle||''));if(item?.mode==='santa')return send(res,409,{error:'Para finalizar Santa, cuelga la llamada completa'});return send(res,200,{closed:await stopVoice(item,String(body.voiceToken||'')||null)});}
   if(pathname==='/api/live/prepare'){
-   if(req.headers.origin===INSTITUTION&&!authorizedOperator(body.operatorAccess))return send(res,403,{error:'Acceso de producción no autorizado'});
    if(body.mode==='unieco'&&req.headers.origin!==INSTITUTION)return send(res,403,{error:'Origen no autorizado'});
    const mode=body.mode==='unieco'?'unieco':body.mode==='santa'?'santa':'event';if(body.mode&&body.mode!=='unieco'&&body.mode!=='event'&&body.mode!=='santa')return send(res,400,{error:'Modalidad no válida'});
    let seconds=MAX_SECONDS;if(mode==='santa'){if(body.demo!==true)return send(res,400,{error:'Navidad ECO solo está habilitado para demostraciones con adultos y datos ficticios'});seconds=duration(body.durationMinutes);if(MAX_SECONDS)seconds=Math.min(seconds,MAX_SECONDS);if([...active.values()].some(x=>x.mode==='santa')||santaClosings.size)return send(res,429,{error:'Ya existe una llamada de Santa. Finalízala antes de iniciar otra.'});santaRequests=santaRequests.filter(x=>now()-x<3600000);if(santaRequests.length>=12)return send(res,429,{error:'Límite de demostraciones por hora alcanzado'});}

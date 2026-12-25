@@ -11,7 +11,7 @@ function baseUrl(){
  if(v){const u=new URL(v);if(u.protocol!=='https:')throw Error('El motor requiere HTTPS');return u.origin;}
  return location.hostname==='avatereco-live.onrender.com'?location.origin:'https://avatereco-live.onrender.com';
 }
-async function post(base,path,body,signal,keepalive=false){const r=await fetch(base+path,{keepalive,method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok&&body.mode==='unieco'&&path==='/api/live/prepare'&&[400,413].includes(r.status))throw Object.assign(Error(d.error),{briefRejected:true});if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
+async function post(base,path,body,signal,keepalive=false){const r=await fetch(base+path,{keepalive,method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok&&body.mode==='unieco'&&path==='/api/live/prepare'&&([400,413].includes(r.status)||(body.mobileAccess&&r.status===403)))throw Object.assign(Error(d.error),{briefRejected:true});if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
 function encode(bytes){let s='';for(let i=0;i<bytes.length;i++)s+=String.fromCharCode(bytes[i]);return btoa(s);}
 class EcoLiveBridge{
  constructor({base,context,mic,audioContext,onEvent,onError}){
@@ -36,6 +36,7 @@ class EcoLiveBridge{
    if(late?.closed!==true)throw Error('Cierre remoto no confirmado');
    throw Error('Preparación cancelada');
   }if(this.closed){await post(this.base,'/api/live/stop',{handle:d.handle}).catch(()=>{});throw Error('Preparación cancelada');}
+  if(options.mobileAccess&&!this.briefReady)throw Error('Precarga no disponible');
   const u=new URL(this.base);u.protocol='wss:';u.pathname='/api/avatar/ws';u.searchParams.set('handle',this.handle);
   const ws=this.ws=new WebSocket(u);
   await deadline(new Promise((resolve,reject)=>{

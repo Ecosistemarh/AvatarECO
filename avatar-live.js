@@ -1,6 +1,10 @@
 /* AvatarECO v3.0.6 — arranque único de consola en vivo. */
 (()=>{
 'use strict';
+const privateLink=location.origin==='https://ecosistemarh.github.io'&&location.hash.startsWith('#celular=');
+const mobileAccess=privateLink?location.hash.slice(9):'';
+if(privateLink)history.replaceState(null,'',location.pathname+location.search);
+
 const baseExecute=execute, baseStop=stopActive, baseMic=toggleMic, baseUpdateMic=updateMic, baseCloseMic=closeMic;
 let live=null, prepared=null, generation=0, recorder=null, recordingTimer=null, sdkPromise=null, closing=Promise.resolve(), launching=false, cueError='', autoListenTimer=null, programEnded=false;
 const baseSelect=selectBlock,baseUpdateButtons=updateButtons,baseRender=render,baseById=byId,baseShowView=showView;
@@ -376,19 +380,48 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  #uniPanel .uControls{display:grid;width:100%;grid-template-columns:1fr 1fr;gap:6px}
  }
  `;
+ style.textContent+=`
+ #uniPanel #uStage{display:none}
+ #uniPanel.handset .uEditor,#uniPanel.handset #uProject,#uniPanel.handset #uMobile,#uniPanel.handset #uTime{display:none}
+ #uniPanel.handset .uSub{display:block}
+ #uniPanel.handset .uBar{padding:max(10px,env(safe-area-inset-top)) 4% 10px;gap:8px}
+ #uniPanel.handset #uStage{min-height:0;position:relative;display:grid;place-items:center;background:radial-gradient(ellipse at center,#384459,#131925);color:white;text-align:center}
+ #uniPanel.handset #uStage strong{font-size:clamp(22px,5vw,38px)}
+ #uniPanel.handset #uStage p{color:#dce2ed;margin:8px auto;max-width:28ch}
+ #uniPanel.handset video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#10151e}
+ #uniPanel.handset .uControls{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:7px}
+ #uniPanel.handset .uControls button{min-height:44px;font-size:14px;padding:7px}
+ #uniPanel.handset .uFoot{padding:12px 4% max(12px,env(safe-area-inset-bottom));gap:10px}
+ #uniPanel.handset .uState{flex-basis:100%}
+ #uniPanel.handset #uStart,#uniPanel.handset #uPlay{grid-column:1/-1}
+ #uniPanel.handset #uEnd{color:#ae0b27;border-color:#ae0b27}
+ #uniPanel [hidden],#uniPanel.handset:not(.running) .uControls button:not(#uStart),#uniPanel.handset.running #uStart{display:none!important}
+ @media(max-width:540px){#uniPanel:not(.handset) .uTitle{font-size:16px}#uniPanel:not(.handset) .uBar>div:nth-child(2){min-width:55%}}
+ @media(orientation:landscape) and (max-height:540px){#uniPanel.handset{grid-template-columns:1fr 42%;grid-template-rows:auto 1fr;background:white}#uniPanel.handset #uStage{grid-column:1;grid-row:1/3}#uniPanel.handset .uBar,#uniPanel.handset .uFoot{grid-column:2}#uniPanel.handset .uFoot{overflow:auto;align-content:center}}
+ `;
  document.head.append(style);
- panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button></div>
+ panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button><button id="uMobile">Celular</button></div>
+ <div id="uStage"><div><strong>Sofía</strong><p id="uSource"></p></div><video id="uVideo" playsinline hidden></video></div>
  <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
  <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
  <div class="uFoot"><div class="uState"><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div>
- <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
+ <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uPlay" hidden>Activar audio</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  document.body.append(panel);
  const q=id=>panel.querySelector('#u'+id),note=s=>q('Status').textContent=s;
  const texts=['',''];
  const names=['Evento','Conocimiento'],dirty=[false,false],key=i=>'AvatarECO.uni.v1.'+i;
- let tab=0,run=null,closing=false;
+ let tab=0,run=null,closing=false,mobile=false;
+ function device(on){
+  mobile=on;panel.classList.toggle('handset',on);
+  q('Source').textContent=privateLink?'Evento y conocimiento privados':'Usar los textos de esta consola';
+  q('Start').textContent=on?'Iniciar conversación':'Iniciar diálogo';
+  note(on?'Permite el micrófono al iniciar.':'Revisa Evento y Conocimiento antes de iniciar.');
+  controls();
+ }
+ q('Mobile').onclick=()=>{if(!run&&!closing)device(true)};
+
  const last=[],status=['',''];
  function indicator(){
   const other=1-tab;
@@ -424,6 +457,9 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   ['Event','Facts'].forEach((x,j)=>{q(x).classList.toggle('primary',j===i);q(x).setAttribute('aria-pressed',String(i===j));});
  }
  function controls(){
+  panel.classList.toggle('running',!!run);
+  q('Mobile').disabled=!!run||closing;
+  if(!run)q('Play').hidden=true;
   for(const id of ['Start','Text','Import','Clear','File'])q(id).disabled=!!run||closing;
   q('Back').disabled=closing;q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;q('Floor').disabled=!run?.ready||run.paused||run.muted;
   q('Pause').textContent=run?.paused?'Reanudar':'Pausar';
@@ -463,6 +499,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  q('Back').onclick=async()=>{
   if(closing)return;
   if(run&&(!confirm('¿Terminar el diálogo y volver a la consola?')||!await end(run,'Diálogo terminado.')))return;
+  if(mobile){device(false);return}
   panel.hidden=true;document.body.classList.remove('uniPage');document.title=originalTitle;$('tabUni').focus();
  };
  q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else popup.focus()};
@@ -551,14 +588,14 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  async function end(s,reason){
   if(!s||s!==run)return;
   cancelResume(s);run=null;closing=true;controls();
-  clearTimeout(s.wordTimer);clearInterval(s.clock);
+  s.releasePlay?.(false);clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
   if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
-  clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
-  if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');
+  if(!s.mobile){clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
+  if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');}
   let confirmed=true;try{await s.bridge?.stop()}catch{confirmed=false;reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
-  closing=false;showStandby();controls();note(reason);return confirmed;
+  closing=false;if(!s.mobile)showStandby();controls();note(reason);return confirmed;
  }
  q('End').onclick=()=>end(run,'Diálogo terminado.');
  q('Mic').onclick=()=>{run.muted=!run.muted;sync()};
@@ -569,16 +606,27 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   try{if(popup&&!popup.closed)popup.close()}catch{}
  });
  q('Start').onclick=async()=>{
-  if(run||closing||texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
-  if(texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
-  if(JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
-  if(!ensureProjection())return note('Abre la proyección primero.');
+  const preset=mobile&&privateLink;
+  if(run||closing)return;
+  if(preset&&!/^[a-f0-9]{64}$/.test(mobileAccess))return note('Abre de nuevo el enlace privado.');
+  if(!preset&&texts.some(t=>!t.trim()))return note(mobile?'Abre el enlace privado o vuelve para completar los textos.':'Completa ambas pestañas.');
+  if(!preset&&texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
+  if(!preset&&JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
+  if(!mobile&&!ensureProjection())return note('Abre la proyección primero.');
   prepareAudioFromGesture();
-  const s=run={win:popup,video:projectionVideo,muted:false,paused:false};
+  const s=run={mobile,win:mobile?null:popup,video:mobile?q("Video"):projectionVideo,muted:false,paused:false};
+  if(!mobile){
   s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
-  s.win.document.getElementById('fs').hidden=true;
+  s.win.document.getElementById('fs').hidden=true;}
   controls();q('Time').textContent='';note('Comprobando conexión…');
   try{
+   const askMic=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
+   if(mobile){
+    note('Permite el micrófono…');
+    const input=await askMic();
+    if(run!==s||document.hidden){input.getTracks().forEach(t=>t.stop());return end(s,'Inicio cancelado.')}
+    note('Comprobando conexión…');s.stream=input;input.getAudioTracks().forEach(t=>t.enabled=false);
+   }
    const shared=!!(healthTask||connectionTask);
    let ok=await warmUni();
    if(s!==run)return;
@@ -586,7 +634,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    if(s!==run)return;
    if(!ok)return end(s,'Servidor no disponible. Pulsa Iniciar diálogo para reintentar.');
    note('Preparando micrófono…');
-   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
+   const stream=s.stream||await askMic();
    if(s!==run){stream.getTracks().forEach(t=>t.stop());return}
    s.stream=stream;stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
    const fail=()=>end(s,'Conexión interrumpida. Verifica el acceso y el audio.');
@@ -603,16 +651,30 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     if(type==='speakEnd')checkResume(s);
     if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
    },onError:fail});
-   await bridge.prepare({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   await bridge.prepare(preset?{mode:'unieco',mobileAccess}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    const started=performance.now();
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);
    await bridge.attach(s.video);if(run!==s)return;
-   s.video.hidden=false;s.video.muted=false;projectionStandby.hidden=true;
-   await s.video.play();if(run!==s)return;
-   await bridge.begin('','',false,{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   s.video.hidden=false;s.video.muted=false;if(!mobile)projectionStandby.hidden=true;
+   try{await s.video.play()}catch(err){
+    if(!mobile||run!==s||err.name!=='NotAllowedError')throw err;
+    q('Play').hidden=false;note('Toca Activar audio para continuar.');
+    const ok=await new Promise(resolve=>{
+     const timer=setTimeout(()=>s.releasePlay(false),20000);
+     s.releasePlay=value=>{clearTimeout(timer);q('Play').hidden=true;q('Play').onclick=null;resolve(value)};
+     q('Play').onclick=()=>s.video.play().then(()=>s.releasePlay(true),()=>s.releasePlay(false));
+    });
+    if(!ok)throw Error('Audio bloqueado');
+   }
+   if(run!==s)return;
+   await bridge.begin('','',false,preset?{}:{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    s.ready=true;sync();
-  }catch(e){await end(s,e.briefRejected?e.message:'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
+  }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono en Safari y vuelve a iniciar.':e.briefRejected?e.message:'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
  };
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&run?.mobile&&run.stream)void end(run,'Diálogo cerrado al salir de la pantalla.');
+ });
+ if(privateLink){$('tabUni').click();device(true)}
 }else if(document.getElementById('tabUni'))document.getElementById('tabUni').hidden=true;
 })();

@@ -44,6 +44,7 @@ async function stopVoice(item,token,closingEvent=false){
  item.voiceCloseTask=task;try{return await task;}finally{if(item.voiceCloseTask===task){item.voiceClosing=false;item.voiceCloseTask=null;item.closingVoiceToken=null;}}
 }
 async function stop(handle){if(santaClosings.has(handle))return santaClosings.get(handle);const item=active.get(handle);if(!item)return false;active.delete(handle);clearTimeout(item.timer);clearTimeout(item.santaSetupTimer);clearTimeout(item.santaWarningTimer);clearTimeout(item.santaHardTimer);const hasVoice=!!(item.voiceToken||item.voiceCloseTask),pending=item.starting;
+ if(item.directMobile&&!item.avatar&&!item.avatarStartTask&&!item.ws&&!item.id&&!pending&&!hasVoice&&!item.unconfirmedVoice)return true;
  const task=stopVoice(item,null,true);
  if(item.mode==='unieco'){
   const voice=task.catch(()=>false);
@@ -89,13 +90,15 @@ async function handler(req,res){
    let seconds=MAX_SECONDS;if(mode==='santa'){if(body.demo!==true)return send(res,400,{error:'Navidad ECO solo está habilitado para demostraciones con adultos y datos ficticios'});seconds=duration(body.durationMinutes);if(MAX_SECONDS)seconds=Math.min(seconds,MAX_SECONDS);if([...active.values()].some(x=>x.mode==='santa')||santaClosings.size)return send(res,429,{error:'Ya existe una llamada de Santa. Finalízala antes de iniciar otra.'});santaRequests=santaRequests.filter(x=>now()-x<3600000);if(santaRequests.length>=12)return send(res,429,{error:'Límite de demostraciones por hora alcanzado'});}
    if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(mode,req.headers.origin)))return send(res,503,{error:'El motor de esta modalidad no está configurado'});
    let preset=null;
-   if('mobileAccess' in body){
+   const directMobile='mobilePreset' in body;
+   if(directMobile||'mobileAccess' in body){
     const access=body.mobileAccess;
-    if(mode!=='unieco'||typeof access!=='string'||!/^[a-f0-9]{64}$/.test(access)||Object.keys(body).length!==2)return send(res,403,{error:'Enlace no válido'});
+    if(mode!=='unieco'||req.headers.origin!==INSTITUTION||Object.keys(body).length!==2||
+       (directMobile?body.mobilePreset!==true:typeof access!=='string'||!/^[a-f0-9]{64}$/.test(access)))return send(res,403,{error:'Solicitud móvil no válida'});
     try{
      const crypto=require('node:crypto');
      const env=process.env,digest=env.ECO_MOBILE_DIGEST;
-     if(!/^[a-f0-9]{64}$/.test(digest)||!crypto.timingSafeEqual(Buffer.from(digest,'hex'),crypto.createHash('sha256').update(access).digest()))throw Error();
+     if(!directMobile&&(!/^[a-f0-9]{64}$/.test(digest)||!crypto.timingSafeEqual(Buffer.from(digest,'hex'),crypto.createHash('sha256').update(access).digest())))throw Error();
      const n=Number(env.ECO_MOBILE_COUNT);
      if(!Number.isSafeInteger(n)||n<1||n>512||String(n)!==env.ECO_MOBILE_COUNT)throw Error();
      let encoded='';
@@ -110,12 +113,12 @@ async function handler(req,res){
      if(crypto.createHash('sha256').update(raw).digest('hex')!==env.ECO_MOBILE_SHA256)throw Error();
      const cfg=JSON.parse(raw.toString('utf8'));
      preset=require('./unieco.cjs')(cfg.eventText,cfg.knowledgeText);
-    }catch{return send(res,403,{error:'Enlace no válido o no disponible'})}
+    }catch{return send(res,directMobile?503:403,{error:'Precarga móvil no disponible'})}
    }
    const brief=preset || (mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
    console.info('[AvatarECO] preparación solicitada');
    if(MAX_SESSIONS&&active.size>=MAX_SESSIONS)return send(res,429,{error:'Se alcanzó el máximo de sesiones simultáneas'});
-   const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});
+   const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,directMobile,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});
   }
   const handle=String(body.handle||''),item=active.get(handle);
   if(!item||!item.avatar?.ready||item.starting||item.voiceClosing||item.voiceToken)return send(res,409,{error:'Primero prepara el avatar; una sesión por diálogo'});

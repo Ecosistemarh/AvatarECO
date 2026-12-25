@@ -11,7 +11,7 @@ function baseUrl(){
  if(v){const u=new URL(v);if(u.protocol!=='https:')throw Error('El motor requiere HTTPS');return u.origin;}
  return location.hostname==='avatereco-live.onrender.com'?location.origin:'https://avatereco-live.onrender.com';
 }
-async function post(base,path,body,signal,keepalive=false){const r=await fetch(base+path,{keepalive,method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
+async function post(base,path,body,signal,keepalive=false){const r=await fetch(base+path,{keepalive,method:'POST',...(institutional()?{redirect:'error'}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal});const d=await r.json();if(!r.ok&&body.mode==='unieco'&&path==='/api/live/prepare'&&[400,413].includes(r.status))throw Object.assign(Error(d.error),{briefRejected:true});if(!r.ok)throw Error(d.error+(d.upstreamStatus?' (HTTP '+d.upstreamStatus+')':''));return d;}
 function encode(bytes){let s='';for(let i=0;i<bytes.length;i++)s+=String.fromCharCode(bytes[i]);return btoa(s);}
 class EcoLiveBridge{
  constructor({base,context,mic,audioContext,onEvent,onError}){
@@ -26,7 +26,11 @@ class EcoLiveBridge{
    if(this.base!==official)throw Error('Destino no autorizado');
   }
   if(this.mode==='unieco')this.uniRequested=true;
-  const start=performance.now(), d=await post(this.base,'/api/live/prepare',options,this.abort.signal);
+  const start=performance.now();
+  let d;
+  try{d=await post(this.base,'/api/live/prepare',options,this.abort.signal)}
+  catch(e){if(e.briefRejected)this.uniRequested=false;throw e}
+  this.briefReady=d.briefReady===true;
   this.handle=d.handle;if(this.closed&&this.mode==='unieco'){
    const late=await post(this.base,'/api/live/stop',{handle:d.handle},AbortSignal.timeout(18000),true);
    if(late?.closed!==true)throw Error('Cierre remoto no confirmado');
@@ -103,7 +107,7 @@ class EcoLiveBridge{
   const start=performance.now();await pc.setLocalDescription(await pc.createOffer());
   if(pc.iceGatheringState!=='complete')await deadline(new Promise(resolve=>{const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);resolve();}};pc.addEventListener('icegatheringstatechange',f);}),10000,'No se completó la conexión de red (ICE)');
   if(!valid())throw Error('Intervención cancelada');
-  const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='unieco'?{eventText:options.eventText,knowledgeText:options.knowledgeText}:this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
+  const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='unieco'&&!this.briefReady?{eventText:options.eventText,knowledgeText:options.knowledgeText}:this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
   if(!valid())throw Error('Intervención cancelada');
   this.audioRoute=d.audioRoute||'browser';if(this.audioRoute==='browser')await this.ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
   await pc.setRemoteDescription({type:'answer',sdp:d.sdp});

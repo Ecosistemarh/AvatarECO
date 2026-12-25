@@ -380,8 +380,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button></div>
  <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
- <textarea id="uText" autocomplete="off" spellcheck="false" maxlength="16000"></textarea>
- <div class="uHint">Guardado automático en este navegador, sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
+ <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
+ <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
  <div class="uFoot"><div class="uState"><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div>
  <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uMic">Silenciar micrófono</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  document.body.append(panel);
@@ -432,13 +432,13 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  q('Text').oninput=()=>{texts[tab]=q('Text').value;persist(tab)};
  q('Event').onclick=()=>choose(0);q('Facts').onclick=()=>choose(1);
  function replace(i,t){
-  if(run||closing||i!==tab||!t?.trim()||t.length>16000)return note('Selecciona texto válido de hasta 16 000 caracteres en la pestaña correcta.');
+  if(run||closing||i!==tab||!t?.trim()||(i===0&&t.length>16000))return note('Revisa la pestaña y el contenido. Solo Evento tiene un máximo de 16 000 caracteres.');
   if(texts[i]&&!confirm('¿Reemplazar solo '+names[i]+'? Se sustituirá el texto actual.'))return;
   texts[i]=t;q('Text').value=t;persist(i);note('Revisa Evento y Conocimiento antes de iniciar.');
  }
  q('Clear').onclick=()=>{if(confirm('¿Eliminar solo '+names[tab]+' del editor y de este navegador?'))persist(tab,true)};
  q('Import').onclick=()=>q('File').click();
- q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>64000||!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{replace(i,await f.text())}catch{note('Lectura fallida.')}};
+ q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>2048000)return note("El archivo excede el tamaño de la solicitud. No se importó.");if(!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{replace(i,await f.text())}catch{note('Lectura fallida.')}};
  q('Export').onclick=()=>{if(!confirm('¿Descargar únicamente '+names[tab]+' como texto privado sin cifrar?'))return;const a=document.createElement('a');a.download=names[tab]+'-ECO.txt';a.href=URL.createObjectURL(new Blob([texts[tab]],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
  const originalTitle=document.title;
  window.addEventListener('beforeunload',e=>{
@@ -478,6 +478,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  });
  q('Start').onclick=async()=>{
   if(run||closing||texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
+  if(texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
+  if(JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
   if(!ensureProjection())return note('Abre la proyección primero.');
   prepareAudioFromGesture();
   const s=run={win:popup,video:projectionVideo,muted:false,paused:false};
@@ -495,7 +497,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     if(type==='speakStart')note('Sofía está hablando');
     if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
    },onError:fail});
-   await bridge.prepare({mode:'unieco'});if(run!==s)return;
+   await bridge.prepare({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    const started=performance.now();
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);
@@ -504,7 +506,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    await s.video.play();if(run!==s)return;
    await bridge.begin('','',false,{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    s.ready=true;sync();
-  }catch{await end(s,'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
+  }catch(e){await end(s,e.briefRejected?e.message:'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
  };
 }else if(document.getElementById('tabUni'))document.getElementById('tabUni').hidden=true;
 })();

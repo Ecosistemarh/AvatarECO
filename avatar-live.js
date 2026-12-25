@@ -1,11 +1,9 @@
 /* AvatarECO v3.0.6 — arranque único de consola en vivo. */
 (()=>{
 'use strict';
-const appEntry=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||new URLSearchParams(location.search).get('app')==='1';
-let privateLink=location.origin==='https://ecosistemarh.github.io'&&location.hash.startsWith('#celular=');
-let mobileAccess=privateLink?location.hash.slice(9):'';
-if(privateLink)history.replaceState(null,'',location.pathname+location.search);
-
+const appEntry=location.origin==='https://ecosistemarh.github.io'&&(navigator.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches||new URLSearchParams(location.search).get('app')==='1');
+const legacyMobile=location.origin==='https://ecosistemarh.github.io'&&location.hash.startsWith('#celular=');
+if(legacyMobile)history.replaceState(null,'',location.pathname+'?app=1');
 const baseExecute=execute, baseStop=stopActive, baseMic=toggleMic, baseUpdateMic=updateMic, baseCloseMic=closeMic;
 let live=null, prepared=null, generation=0, recorder=null, recordingTimer=null, sdkPromise=null, closing=Promise.resolve(), launching=false, cueError='', autoListenTimer=null, programEnded=false;
 const baseSelect=selectBlock,baseUpdateButtons=updateButtons,baseRender=render,baseById=byId,baseShowView=showView;
@@ -388,32 +386,11 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  #uniPanel.handset .uBar{padding:max(10px,env(safe-area-inset-top)) 4% 10px;gap:8px}
  #uniPanel.handset #uStage{min-height:0;position:relative;display:grid;place-items:center;background:radial-gradient(ellipse at center,#384459,#131925);color:white;text-align:center}
  #uniPanel.handset #uStage>div{max-height:100%;overflow:auto;padding:8px}
- #uniPanel.handset #uAccess{color:white;background:#333e50;border:1px solid #738097;min-height:44px}
- #uniPanel.handset.running #uPair{display:none}
- #uniPanel #uPair{max-width:min(325px,85vw);margin:auto}
- #uniPanel #uPaste{display:block;margin:0 auto 10px;padding:12px;font:16px system-ui;color:#202530;background:white;width:100%;border-radius:9px;-webkit-text-security:disc}
- #uniPanel #uConsent{display:block;color:white;font-size:14px;margin:12px 0}
- #uniPanel #uConsent small{display:block;color:#c6ccd6;margin:5px auto;line-height:1.35}
- #uniPanel #uForget{display:block;background:transparent;border:0;color:#dce2ed;margin:4px auto;text-decoration:underline;min-height:40px}
- #uniPanel.handset #uStage strong{font-size:clamp(22px,5vw,38px)}
- #uniPanel.handset #uStage p{color:#dce2ed;margin:8px auto;max-width:28ch}
- #uniPanel.handset video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#10151e}
- #uniPanel.handset .uControls{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:7px}
- #uniPanel.handset .uControls button{min-height:44px;font-size:14px;padding:7px}
- #uniPanel.handset .uFoot{padding:12px 4% max(12px,env(safe-area-inset-bottom));gap:10px}
- #uniPanel.handset .uState{flex-basis:100%}
- #uniPanel.handset #uStart,#uniPanel.handset #uPlay{grid-column:1/-1}
- #uniPanel.handset #uEnd{color:#ae0b27;border-color:#ae0b27}
- #uniPanel [hidden],#uniPanel.handset:not(.running) .uControls button:not(#uStart),#uniPanel.handset.running #uStart{display:none!important}
- @media(max-width:540px){#uniPanel:not(.handset) .uTitle{font-size:16px}#uniPanel:not(.handset) .uBar>div:nth-child(2){min-width:55%}}
  @media(orientation:landscape) and (max-height:540px){#uniPanel.handset{grid-template-columns:1fr 42%;grid-template-rows:auto 1fr;background:white}#uniPanel.handset #uStage{grid-column:1;grid-row:1/3}#uniPanel.handset .uBar,#uniPanel.handset .uFoot{grid-column:2}#uniPanel.handset .uFoot{overflow:auto;align-content:center}}
  `;
  document.head.append(style);
  panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button><button id="uMobile">Celular</button></div>
- <div id="uStage"><div><strong>Sofía</strong><p id="uSource"></p><div id="uPair" hidden>
- <input id="uPaste" aria-label="Enlace privado" placeholder="Pegar enlace privado" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="512">
- <label id="uConsent"><input id="uRemember" type="checkbox"> Recordar en este dispositivo<small>Solo en equipos de confianza. Quien use este perfil podrá iniciar sesiones.</small></label>
- <button id="uAccess">Vincular este dispositivo</button><button id="uForget" hidden>Desvincular</button></div></div><video id="uVideo" playsinline hidden></video></div>
+ <div id="uStage"><div><strong>Sofía</strong><p>Universidad ECO</p></div><video id="uVideo" playsinline hidden></video></div>
  <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
@@ -427,59 +404,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  let tab=0,run=null,closing=false,mobile=false;
  function device(on){
   mobile=on;panel.classList.toggle('handset',on);
-  q('Paste').value='';drawAccess();
   q('Start').textContent=on?'Iniciar conversación':'Iniciar diálogo';
   note(on?'Permite el micrófono al iniciar.':'Revisa Evento y Conocimiento antes de iniciar.');
   controls();
  }
- const accessKey='AvatarECO.mobile.v1';
- const savedAccess=()=>{try{return localStorage.getItem(accessKey)||''}catch{return ''}};
- let restored=false;
- if(appEntry&&!privateLink&&/^[a-f0-9]{64}$/.test(savedAccess())){
-  mobileAccess=savedAccess();privateLink=true;restored=true;
- }
- function drawAccess(){
-  const saved=savedAccess();
-  q('Pair').hidden=!mobile||(!appEntry&&!privateLink);
-  q('Paste').hidden=privateLink;q('Forget').hidden=!privateLink&&!saved;
-  q('Remember').checked=false;
-  q('Consent').hidden=privateLink&&saved===mobileAccess;
-  q('Access').hidden=q('Consent').hidden;
-  q('Access').textContent=privateLink?'Guardar acceso':'Vincular este dispositivo';
-  q('Source').textContent=privateLink?(saved===mobileAccess?'Acceso guardado en este dispositivo':'Acceso para esta sesión'):appEntry?'Pega tu enlace privado o usa tus textos locales.':'Usar los textos de esta consola';
- }
- q('Access').onclick=()=>{
-  if(run||closing||!mobile)return;
-  if(!privateLink){
-   const value=q('Paste').value.trim();q('Paste').value='';
-   const prefix=location.origin+'/AvatarECO/index.html#celular=';
-   if(!value.startsWith(prefix)||!/^([a-f0-9]{64})$/.test(value.slice(prefix.length)))return note('Enlace no válido. Pega el enlace privado completo.');
-   mobileAccess=value.slice(prefix.length);privateLink=true;
-  }else if(!q('Remember').checked)return note('Marca Recordar solo si este dispositivo es de confianza.');
-  if(q('Remember').checked){
-   try{
-    const prior=localStorage.getItem(accessKey);
-    if(prior&&prior!==mobileAccess&&!confirm('¿Reemplazar el acceso guardado en este perfil?')){drawAccess();return}
-    localStorage.setItem(accessKey,mobileAccess);
-    if(savedAccess()!==mobileAccess)throw Error();
-    restored=true;
-   }catch{drawAccess();return note('No se pudo guardar. Acceso disponible solo en esta sesión.')}
-  }
-  drawAccess();note('El servidor verificará el acceso al iniciar.');
- };
- q('Forget').onclick=()=>{
-  if(run||closing||!confirm('¿Desvincular este perfil? Se conservarán Evento y Conocimiento.'))return;
-  let failed=false;
-  try{localStorage.removeItem(accessKey);failed=!!localStorage.getItem(accessKey)}catch{failed=true}
-  privateLink=false;mobileAccess='';restored=false;drawAccess();
-  note(failed?'No se pudo confirmar el borrado. Revisa los datos del sitio.':'Acceso eliminado de este perfil.');
- };
- window.addEventListener('storage',e=>{
-  if(restored&&(e.key===accessKey||e.key===null)&&savedAccess()!==mobileAccess){
-   restored=false;privateLink=false;mobileAccess='';drawAccess();
-   if(run?.mobile)void end(run,'El acceso cambió en otra pestaña.');
-  }
- });
+ // Retirar únicamente la credencial obsoleta de este perfil.
+ try{localStorage.removeItem('AvatarECO.mobile.v1')}catch{}
  q('Mobile').onclick=()=>{if(!run&&!closing)device(true)};
 
  const last=[],status=['',''];
@@ -518,7 +448,6 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  }
  function controls(){
   panel.classList.toggle('running',!!run);
-  q('Access').disabled=!!run||closing;
   q('Mobile').disabled=!!run||closing;
   if(!run)q('Play').hidden=true;
   for(const id of ['Start','Text','Import','Clear','File'])q(id).disabled=!!run||closing;
@@ -662,17 +591,14 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  q('Mic').onclick=()=>{run.muted=!run.muted;sync()};
  q('Pause').onclick=()=>{run.paused=!run.paused;sync()};
  window.addEventListener('pagehide',()=>{
-  q('Paste').value='';
   if(panel.hidden)return;
   void end(run,'Sesión cerrada.');
   try{if(popup&&!popup.closed)popup.close()}catch{}
  });
  q('Start').onclick=async()=>{
-  if(mobile&&q('Paste').value)return note('Vincula el enlace antes de iniciar.');
-  const preset=mobile&&privateLink;
+  const preset=mobile;
   if(run||closing)return;
-  if(preset&&!/^[a-f0-9]{64}$/.test(mobileAccess))return note('Abre de nuevo el enlace privado.');
-  if(!preset&&texts.some(t=>!t.trim()))return note(mobile?'Abre el enlace privado o vuelve para completar los textos.':'Completa ambas pestañas.');
+  if(!preset&&texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
   if(!preset&&texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
   if(!preset&&JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
   if(!mobile&&!ensureProjection())return note('Abre la proyección primero.');
@@ -714,7 +640,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     if(type==='speakEnd')checkResume(s);
     if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
    },onError:fail});
-   await bridge.prepare(preset?{mode:'unieco',mobileAccess}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   await bridge.prepare(preset?{mode:'unieco',mobilePreset:true}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    const started=performance.now();
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);
@@ -738,6 +664,6 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&run?.mobile&&run.stream)void end(run,'Diálogo cerrado al salir de la pantalla.');
  });
- if(privateLink||appEntry){$('tabUni').click();device(true)}
+ if(legacyMobile||appEntry){$('tabUni').click();device(true)}
 }else if(document.getElementById('tabUni'))document.getElementById('tabUni').hidden=true;
 })();

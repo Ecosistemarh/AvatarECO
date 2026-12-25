@@ -48,6 +48,13 @@ class EcoLiveBridge{
     if(m.type==='voice_error'){if(!m.voiceToken||m.voiceToken===this.voiceToken)this.emit('voiceError',{reason:m.reason});return;}
     if(['avatar_speak_start','avatar_speak_end','avatar_interrupted','audio_first_pcm','audio_stats','bridge_backpressure'].includes(m.type)&&(!this.voiceToken||(m.voiceToken&&m.voiceToken!==this.voiceToken)))return;
     if(m.type==='bridge_backpressure'){this.emit('voiceError',{reason:'El puente de audio perdió continuidad. La intervención se detendrá.'});return;}
+    if(this.mode==='unieco'&&m.type==='resume_status'&&m.voiceToken===this.voiceToken)this.emit('resumeStatus',m);
+    if(this.mode==='unieco'&&this.floorPending){
+     if(m.type==='floor_ready'&&m.voiceToken===this.voiceToken){
+      clearTimeout(this.floorTimer);this.floorPending=false;this.suppressed=false;this.playingId=null;this.speaking=false;this.emit('floorReady',m);
+     }
+     if(['avatar_speak_start','avatar_speak_end','avatar_interrupted','floor_ready'].includes(m.type))return;
+    }
     if(m.type==='avatar_speak_start'){this.speaking=true;this.playingId=m.utterance;this.emit('speakStart',m);}
     if(m.type==='avatar_speak_end'){if(this.playingId&&m.utterance&&m.utterance!==this.playingId)return;this.speaking=false;this.audioPending=false;this.emit('speakEnd',m);}
     if(m.type==='avatar_interrupted'){this.emit('interrupted',m);}
@@ -120,17 +127,23 @@ class EcoLiveBridge{
   const zero=this.zero=this.ctx.createGain();zero.gain.value=0;source.connect(node);node.connect(zero);zero.connect(this.ctx.destination);
   let lastAudio=0,inUtterance=false;const epoch=this.voiceEpoch;
   node.port.onmessage=e=>{if(this.closed||this.voiceEpoch!==epoch||!this.voiceToken)return;const m=e.data;const n=performance.now();
-   if(this.suppressed){inUtterance=false;return;}
+   if(this.floorPending||this.suppressed){inUtterance=false;return;}
    if(m.level>.002){if(!inUtterance){inUtterance=true;this.audioPending=true;this.emit('firstPCM',{});}lastAudio=n;}
    if(inUtterance&&n-lastAudio<3000){if(!this.send('pcm',{audio:encode(new Uint8Array(m.pcm))}))this.fail(Error('Conexión de audio saturada'));}
    else if(inUtterance){inUtterance=false;this.send('end');}
   };
  }
  mute(muted){for(const t of this.mic?.getAudioTracks()||[])t.enabled=!muted;this.send('listening',{on:!muted});}
+ takeFloor(){
+  if(this.mode!=='unieco'||this.floorPending||!this.voiceToken||this.ch?.readyState!=='open')return false;
+  this.floorPending=true;
+  this.floorTimer=setTimeout(()=>{if(this.floorPending&&!this.closed)this.emit('voiceError',{reason:'Sin confirmación de salida'})},5000);
+  return this.send('floor');
+ }
  requestSantaFarewell(){if(this.mode!=='santa'||this.ch?.readyState!=='open')return false;try{this.ch.send(JSON.stringify({type:'session.instructions.append',event_id:crypto.randomUUID(),delegation_id:null,content:'La llamada está por terminar. Despídete ahora brevemente usando el nombre ficticio y agradeciendo a Embotelladora de Colima. Desea feliz Navidad, sin preguntas nuevas.'}));return true;}catch{return false;}}
  silenceOutput(){if(this.outputVideo)this.outputVideo.muted=true;}
  async stopVoice({localOnly=false}={}){
-  this.silenceOutput();const token=this.voiceToken;this.voiceEpoch++;this.voiceAbort?.abort();this.mute(true);this.voiceToken=null;
+  clearTimeout(this.floorTimer);this.floorPending=false;this.silenceOutput();const token=this.voiceToken;this.voiceEpoch++;this.voiceAbort?.abort();this.mute(true);this.voiceToken=null;
   const ch=this.ch,pc=this.pc;this.ch=null;this.pc=null;this.releaseSilentInput();
   try{if(ch?.readyState==='open')ch.send(JSON.stringify({type:'session.close'}));}catch{}
   try{pc?.close();}catch{}

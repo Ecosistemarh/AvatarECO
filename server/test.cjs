@@ -211,3 +211,47 @@ test('UniECO diferencia una aclaración, una pausa y un cierre sin convertir el 
  for(const term of ['Espera una invitación inequívoca','deja de hablar inmediatamente','reanuda automáticamente desde la idea pendiente','Solo «continúa»','no cancela la espera','descarta el hilo pendiente','responde por turnos','No regreses a la exposición después del cierre'])assert.ok(prompt.includes(term),term);
  assert.doesNotMatch(prompt,/retoma solo si lo piden|1 a 2 minutos|remite al responsable/i);
 });
+
+test('UniECO interrumpe sin reiniciar y mantiene el micrófono en ambas rutas',async()=>{
+ const take=require('./turn.cjs');
+ for(const audioRoute of ['direct','browser']){
+  let resolve;
+  const history=[],messages=[],wire=[];
+  const item={audioRoute,mode:'unieco',voiceToken:'current',directAudio:{reset(){history.push('reset')}},avatar:{interruptConfirmed(){history.push('cut');return new Promise(r=>resolve=r)},setVoiceToken(t){history.push(t)}},sideband:{readyState:1,send(m){wire.push(JSON.parse(m))}}};
+  const emit=(t)=>messages.push(t);
+  for(const mode of ['event','santa'])await take({...item,mode},'current',emit);
+  await take(item,'expired',emit);assert.deepEqual(history,[]);
+  const work=take(item,'current',emit);await take(item,'current',emit);
+  assert.equal(item.cutting,true);assert.deepEqual(history,['reset','cut']);assert.deepEqual(messages,[]);
+  assert.deepEqual(wire.map(x=>x.type),audioRoute==='direct'?['session.instructions.append']:[]);
+  resolve(true);await work;assert.equal(item.cutting,false);assert.equal(history.at(-1),'current');assert.deepEqual(messages,['floor_ready']);
+  const failed=take(item,'current',emit);resolve(false);await failed;assert.equal(messages.at(-1),'voice_error');
+ }
+});
+test('UniECO da prioridad al contenido, espera la pregunta y conserva el hilo',()=>{
+ const prompt=require('./unieco.cjs')('Evento','Equipo de producción');
+ for(const term of ['Guionista','Estudio de Producción','cuánta gente','primera frase útil','Nunca pises una pregunta','reanuda automáticamente','turnos'])assert.ok(prompt.includes(term),term);
+});
+test('Una sola solicitud de retoma por corte, correlación, ambas rutas y sin texto del cliente',async()=>{
+ const take=require('./turn.cjs');
+ for(const route of ['direct','browser']){
+  const wire=[],events=[];
+  const item={mode:'unieco',audioRoute:route,voiceToken:'a',avatar:{interruptConfirmed:async()=>true,setVoiceToken(){}},sideband:{readyState:1,send:m=>wire.push(JSON.parse(m))}};
+  const emit=(type,d)=>events.push({type,...d});
+  let prev='';
+  for(let i=1;i<=2;i++){
+   await take(item,'a',emit);
+   const ticket=events.at(-1).ticket;
+   assert.ok(ticket&&ticket!==prev);
+   for(const m of [{ticket:prev,voiceToken:'a'},{ticket,voiceToken:'b'}])take.resume(item,m,emit);
+   assert.equal(events.at(-1).type,'floor_ready');
+   const msg={voiceToken:'a',ticket,content:'inhabilitar'};
+   take.resume(item,msg,emit);take.resume(item,msg,emit);
+   assert.equal(events.filter(e=>e.type==='resume_status').length,i);
+   assert.equal(events.at(-1).sent,route==='direct');
+   assert.equal(wire.length,route==='direct'?2*i:0);
+   if(route==='direct'){assert.equal(wire.at(-1).type,'session.instructions.append');assert.doesNotMatch(wire.at(-1).content,/inhabilitar/)}
+   prev=ticket;
+  }
+ }
+});

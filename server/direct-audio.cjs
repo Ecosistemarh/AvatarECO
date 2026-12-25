@@ -27,6 +27,7 @@ function createDirectAudio({avatar,emit,now=Date.now,setTimer=setTimeout,clearTi
   if(n-lastStats>=5000){lastStats=n;emit('audio_stats',{route:'direct',...stats});}
  }
  function stop(){closed=true;clearTimer(timer);timer=null;pre=[];opened=false;}
- return {receive,stop,stats};
+ function reset(){clearTimer(timer);timer=null;pre=[];opened=false;quiet=0;lastEnd=null;lastArrival=null;}
+ return {receive,stop,stats,reset};
 }
 module.exports={createDirectAudio};

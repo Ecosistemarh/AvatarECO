@@ -66,7 +66,7 @@ async function attachDirect(item,handle,token){
   const done=ok=>{if(settled)return;settled=true;clearTimeout(timeout);resolve(ok);};
   const timeout=setTimeout(()=>{if(!ready){route.terminate();done(false);}},5000);
   route.on('open',()=>{if(settled||active.get(handle)!==item||item.voiceToken!==token){route.close();done(false);return;}ready=true;item.audioRoute='direct';item.directAudio=createDirectAudio({avatar:item.avatar,emit});console.info('[Audio] direct sideband connected');done(true);});
-  route.on('message',raw=>{if(!ready||active.get(handle)!==item||item.voiceToken!==token)return;try{const e=JSON.parse(raw.toString());if(e.type==='session.output_audio.delta')item.directAudio?.receive(e);else if(e.type==='session.output_transcript.delta'&&!item.loggedTranscript){item.loggedTranscript=true;console.info('[Audio] primera transcripción de OpenAI');}else if(e.type==='error'){console.warn('[Audio] error comunicado por OpenAI',e.error?.code||'sin código');}else if(e.type==='session.closed'){emit('voice_error',{voiceToken:token,reason:'OpenAI terminó la intervención'});if(item.mode==='santa')void stop(handle).catch(()=>{});else void stopVoice(item,token).catch(e=>{console.warn('[Audio] cierre de voz:',e.message);void stop(handle);});}}catch(e){console.warn('[Audio] sideband event failed',e.message);}});
+  route.on('message',raw=>{if(!ready||active.get(handle)!==item||item.voiceToken!==token)return;try{const e=JSON.parse(raw.toString());if(e.type==='session.output_audio.delta'){if(!item.cutting)item.directAudio?.receive(e);}else if(e.type==='session.output_transcript.delta'&&!item.loggedTranscript){item.loggedTranscript=true;console.info('[Audio] primera transcripción de OpenAI');}else if(e.type==='error'){console.warn('[Audio] error comunicado por OpenAI',e.error?.code||'sin código');}else if(e.type==='session.closed'){emit('voice_error',{voiceToken:token,reason:'OpenAI terminó la intervención'});if(item.mode==='santa')void stop(handle).catch(()=>{});else void stopVoice(item,token).catch(e=>{console.warn('[Audio] cierre de voz:',e.message);void stop(handle);});}}catch(e){console.warn('[Audio] sideband event failed',e.message);}});
   route.on('error',()=>{if(!ready){done(false);route.terminate();}});
   route.on('close',()=>{if(!ready){done(false);return;}if(active.get(handle)===item&&item.voiceToken===token){emit('voice_error',{voiceToken:token,reason:item.mode==='santa'?'Conexión de audio cerrada':'Conexión directa de audio cerrada; vuelve a pulsar Play'});if(item.mode==='santa')void stop(handle).catch(()=>{});else void stopVoice(item,token).catch(e=>{console.warn('[Audio] cierre de voz:',e.message);void stop(handle);});}});
  });
@@ -137,6 +137,9 @@ wss.on('connection',(ws,req,handle)=>{
  ws.on('message',raw=>{
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
   if(!active.has(handle)||!message||typeof message!=='object')return;
+  if(item.mode==='unieco'&&message.type==='floor')return void require('./turn.cjs')(item,message.voiceToken,emit);
+  if(message.type==='resume_talk')return require('./turn.cjs').resume(item,message,emit);
+  if(item.cutting)return;
   if(message.type==='media_ready')avatar.media(message.ok===true,message.reason);
   else if(item.voiceToken&&message.voiceToken===item.voiceToken&&item.audioRoute!=='direct'&&message.type==='pcm'&&typeof message.audio==='string'&&message.audio.length<=16000&&/^[A-Za-z0-9+/]+={0,2}$/.test(message.audio)){if(!avatar.push(message.audio))emit('bridge_backpressure',{voiceToken:item.voiceToken});}
   else if(item.voiceToken&&message.voiceToken===item.voiceToken&&item.audioRoute!=='direct'&&message.type==='end')avatar.end();

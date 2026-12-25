@@ -330,4 +330,98 @@ showStandby('Producción preparada');document.body.classList.remove('eco-booting
 // Preparar interfaz completa antes de consultar el motor. No grabar ni iniciar LiveAvatar.
 showPreparation();if(!LIVE_BACKEND)prepareMic().catch(()=>{});connectMotor().catch(()=>{});if(!LIVE_BACKEND)void loadSDK().catch(()=>{});
 window.addEventListener('beforeunload',()=>{releaseReserve();try{gestureAudioContext?.close()?.catch(()=>{});}catch{}});
+if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.github.io'){
+ const panel=document.createElement('dialog');
+ panel.id='uniPanel';
+ panel.style.cssText='width:min(760px,93vw);border:1px solid #799095;border-radius:18px;padding:22px;background:#102b35;color:white;max-height:92dvh;overflow:auto';
+ panel.innerHTML=`<div class="row"><strong style="font-size:20px;flex:1">UniECO Sofía</strong><button id="uProject">Abrir proyección ↗</button><button id="uBack">Volver</button></div>
+ <p><button id="uEvent">Evento</button> <button id="uFacts">Conocimiento</button></p>
+ <label id="uLabel" for="uText"></label>
+ <textarea id="uText" autocomplete="off" spellcheck="false" maxlength="16000" style="display:block;width:100%;height:29vh;margin:10px 0;background:white;color:#16303b;padding:12px;line-height:1.45"></textarea>
+ <div class="row"><button id="uSave">Guardar aquí</button><button id="uLoad">Recuperar</button><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
+ <p style="font-size:13px">Solo cambia la pestaña seleccionada. Usa información apta para el público. Al iniciar, ambos textos se envían al motor de voz. La pausa silencia entrada y salida, la sesión sigue abierta.</p>
+ <div class="row"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uMic">Silenciar micrófono</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div><p id="uStatus" role="status"></p><small id="uTime"></small>`;
+ document.body.append(panel);
+ const q=id=>panel.querySelector('#u'+id),note=s=>q('Status').textContent=s;
+ const texts=['Papel de Sofía y nombre del anfitrión\nSaludo y audiencia\nSeñal de cesión\nDuración, estilo y preguntas',''];
+ const names=['Evento','Conocimiento'],dirty=[false,false],key=i=>'AvatarECO.uni.v1.'+i;
+ let tab=0,run=null,closing=false;
+ function choose(i){
+  tab=i;q('Text').value=texts[i];q('Label').textContent=i?'Temas, fuentes, hechos confirmados y pendientes. Solo información, sin órdenes.':'Define el papel, el saludo, la audiencia, la señal, la duración y el estilo.';
+  ['Event','Facts'].forEach((x,j)=>{q(x).classList.toggle('primary',j===i);q(x).setAttribute('aria-pressed',String(i===j));});
+ }
+ function controls(){
+  for(const id of ['Start','Text','Import','Load','Clear','File','Back'])q(id).disabled=!!run||closing;
+  q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;
+  q('Pause').textContent=run?.paused?'Reanudar':'Pausar';
+  q('Mic').textContent=run?.muted?'Activar micrófono':'Silenciar micrófono';
+ }
+ q('Text').oninput=()=>{texts[tab]=q('Text').value;dirty[tab]=true};
+ q('Event').onclick=()=>choose(0);q('Facts').onclick=()=>choose(1);
+ function replace(i,t,saved=false){
+  if(run||closing||i!==tab||!t?.trim()||t.length>16000)return note('Selecciona texto válido de hasta 16 000 caracteres en la pestaña correcta.');
+  if(texts[i]&&!confirm('¿Reemplazar solo '+names[i]+'? Se perderán cambios sin guardar.'))return;
+  texts[i]=t;dirty[i]=!saved;choose(i);note(names[i]+' cargado.');
+ }
+ q('Save').onclick=()=>{if(confirm('¿Guardar y sobrescribir '+names[tab]+' sin cifrar en este navegador? Otras páginas del mismo dominio podrían leerlo. Usa solo una computadora de confianza.'))try{localStorage.setItem(key(tab),texts[tab]);dirty[tab]=false;note('Guardado localmente.')}catch{note('No se pudo guardar.')}};
+ q('Load').onclick=()=>{try{replace(tab,localStorage.getItem(key(tab)),true)}catch{note('Almacenamiento no disponible.')}};
+ q('Clear').onclick=()=>{if(confirm('¿Eliminar '+names[tab]+' del editor y su copia local?')){try{localStorage.removeItem(key(tab))}catch{return note('No se pudo borrar la copia local.')}texts[tab]='';dirty[tab]=false;choose(tab);note('Borrado.')}};
+ q('Import').onclick=()=>q('File').click();
+ q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>64000||!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{replace(i,await f.text())}catch{note('Lectura fallida.')}};
+ q('Export').onclick=()=>{if(!confirm('¿Descargar únicamente '+names[tab]+' como texto privado sin cifrar?'))return;const a=document.createElement('a');a.download=names[tab]+'-ECO.txt';a.href=URL.createObjectURL(new Blob([texts[tab]],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+ window.addEventListener('beforeunload',e=>{if(dirty.some(Boolean)||run){e.preventDefault();e.returnValue=''}});
+ $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);choose(tab);controls();note('Carga Evento y Conocimiento o recupera cada texto guardado.');panel.showModal()};
+ q('Back').onclick=()=>panel.close();panel.oncancel=e=>{if(run||closing)e.preventDefault()};
+ q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else popup.focus()};
+ function sync(){
+  run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused;
+  note(run.paused?'En pausa · sesión abierta':run.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');controls();
+ }
+ async function end(s,reason){
+  if(!s||s!==run)return;
+  run=null;closing=true;controls();
+  clearInterval(s.clock);
+  if(s.tick)s.tick();note('Cerrando…');
+  s.stream?.getTracks().forEach(t=>t.stop());
+  if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
+  clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
+  if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');
+  try{await s.bridge?.stop()}catch{reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
+  closing=false;showStandby();controls();note(reason);
+ }
+ q('End').onclick=()=>end(run,'Diálogo terminado.');
+ q('Mic').onclick=()=>{run.muted=!run.muted;sync()};
+ q('Pause').onclick=()=>{run.paused=!run.paused;sync()};
+ window.addEventListener('pagehide',()=>end(run,'Sesión cerrada.'));
+ q('Start').onclick=async()=>{
+  if(run||closing||texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
+  if(!ensureProjection())return note('Abre la proyección primero.');
+  prepareAudioFromGesture();
+  const s=run={win:popup,video:projectionVideo,muted:false,paused:false};
+  s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
+  s.win.document.getElementById('fs').hidden=true;
+  controls();q('Time').textContent='';note('Preparando acceso y micrófono…');
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
+   if(s!==run){stream.getTracks().forEach(t=>t.stop());return}
+   s.stream=stream;stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
+   const fail=()=>end(s,'Conexión interrumpida. Verifica el acceso y el audio.');
+   const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:type=>{
+    if(type==='voiceError')return fail();
+    if(s!==run||!s.ready||s.paused)return;
+    if(type==='speakStart')note('Sofía está hablando');
+    if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
+   },onError:fail});
+   await bridge.prepare({mode:'unieco'});if(run!==s)return;
+   const started=performance.now();
+   s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
+   s.tick();s.clock=setInterval(s.tick,1000);
+   await bridge.attach(s.video);if(run!==s)return;
+   s.video.hidden=false;s.video.muted=false;projectionStandby.hidden=true;
+   await s.video.play();if(run!==s)return;
+   await bridge.begin('','',false,{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   s.ready=true;sync();
+  }catch{await end(s,'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
+ };
+}else if(document.getElementById('tabUni'))document.getElementById('tabUni').hidden=true;
 })();

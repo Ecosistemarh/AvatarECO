@@ -38,13 +38,18 @@ class EcoLiveBridge{
  send(type,data={}){if(this.ws?.readyState===1&&this.ws.bufferedAmount<512000){this.ws.send(JSON.stringify({type,voiceToken:this.voiceToken,...data}));return true;}return false;}
  fail(e){if(this.closed||this.failed)return;this.failed=true;this.onError?.(e instanceof Error?e:Error(String(e)));void this.stop().catch(()=>{});}
  async prepare(options={}){
-  this.mode=options.mode==='santa'?'santa':'event';
+  this.mode=options.mode==='unieco'?'unieco':options.mode==='santa'?'santa':'event';
   if(institutional()){
    if(this.base!==official)throw Error('Destino no autorizado');
    options={...options,operatorAccess:await operatorAccess(this.abort.signal)};
   }
+  if(this.mode==='unieco')this.uniRequested=true;
   const start=performance.now(), d=await post(this.base,'/api/live/prepare',options,this.abort.signal);
-  this.handle=d.handle;if(this.closed){await post(this.base,'/api/live/stop',{handle:d.handle}).catch(()=>{});throw Error('Preparación cancelada');}
+  this.handle=d.handle;if(this.closed&&this.mode==='unieco'){
+   const late=await post(this.base,'/api/live/stop',{handle:d.handle},AbortSignal.timeout(18000));
+   if(late?.closed!==true)throw Error('Cierre remoto no confirmado');
+   throw Error('Preparación cancelada');
+  }if(this.closed){await post(this.base,'/api/live/stop',{handle:d.handle}).catch(()=>{});throw Error('Preparación cancelada');}
   const u=new URL(this.base);u.protocol='wss:';u.pathname='/api/avatar/ws';u.searchParams.set('handle',this.handle);
   const ws=this.ws=new WebSocket(u);
   await deadline(new Promise((resolve,reject)=>{
@@ -116,7 +121,7 @@ class EcoLiveBridge{
   const start=performance.now();await pc.setLocalDescription(await pc.createOffer());
   if(pc.iceGatheringState!=='complete')await deadline(new Promise(resolve=>{const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);resolve();}};pc.addEventListener('icegatheringstatechange',f);}),10000,'No se completó la conexión de red (ICE)');
   if(!valid())throw Error('Intervención cancelada');
-  const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
+  const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='unieco'?{eventText:options.eventText,knowledgeText:options.knowledgeText}:this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
   if(!valid())throw Error('Intervención cancelada');
   this.audioRoute=d.audioRoute||'browser';if(this.audioRoute==='browser')await this.ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
   await pc.setRemoteDescription({type:'answer',sdp:d.sdp});
@@ -149,6 +154,28 @@ class EcoLiveBridge{
   if(!localOnly&&this.handle&&token)await post(this.base,'/api/live/voice-stop',{handle:this.handle,voiceToken:token},AbortSignal.timeout(14000));
  }
  async stop(){
+  if(this.mode==='unieco'){
+   if(this.uniStopTask)return this.uniStopTask;
+   this.closed=true;this.abort.abort();this.silenceOutput();
+   this.uniStopTask=(async()=>{
+    try{
+     await this.stopVoice({localOnly:true});
+     if(!this.handle){
+      if(this.uniRequested)throw Error('Preparación pendiente');
+      return;
+     }
+     // Mantener el canal de control hasta que el servidor procese el cierre.
+     const result=await post(this.base,'/api/live/stop',{handle:this.handle},AbortSignal.timeout(18000));
+     if(result?.closed!==true)throw Error('Cierre remoto no confirmado');
+    }finally{
+     for(const n of this.gainNodes||[])try{n?.disconnect();}catch{}
+     for(const t of this.gainStream?.getTracks()||[])t.stop();
+     try{this.ws?.close();}catch{}
+     try{Promise.resolve(this.room?.disconnect()).catch(()=>{});}catch{}
+    }
+   })();
+   return this.uniStopTask;
+  }
   if(this.mode==='santa'){
    if(this.santaStopTask)return this.santaStopTask;this.closed=true;this.abort.abort();this.silenceOutput();
    this.santaStopTask=(async()=>{try{await this.stopVoice({localOnly:true});if(this.handle)await post(this.base,'/api/live/stop',{handle:this.handle},AbortSignal.timeout(35000));}finally{for(const n of this.gainNodes||[])try{n?.disconnect();}catch{}for(const t of this.gainStream?.getTracks()||[])t.stop();try{this.ws?.close();}catch{}try{await this.room?.disconnect();}catch{}}})();return this.santaStopTask;

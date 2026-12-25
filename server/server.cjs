@@ -36,7 +36,7 @@ const now=()=>Date.now();
 function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 function cors(req,res){const o=req.headers.origin;if(o&&!allowedOrigins.has(o))return false;if(o){res.setHeader('Access-Control-Allow-Origin',o);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');}return true;}
 async function json(req){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>512000)throw Object.assign(Error('Solicitud demasiado grande'),{status:413});}try{return JSON.parse(raw);}catch{throw Object.assign(Error('JSON inválido'),{status:400});}}
-async function hangup(id){if(!id||!process.env.OPENAI_API_KEY)return;try{const r=await fetch(OPENAI+'/'+encodeURIComponent(id)+'/hangup',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},signal:AbortSignal.timeout(7000)});if(!r.ok)console.warn('GPT-Live hangup HTTP',r.status);}catch(e){console.warn('GPT-Live hangup no confirmado',e.message);}}
+async function hangup(id){if(!id||!process.env.OPENAI_API_KEY)return;try{const r=await fetch(OPENAI+'/'+encodeURIComponent(id)+'/hangup',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},signal:AbortSignal.timeout(7000)});if(!r.ok)console.warn('GPT-Live hangup HTTP',r.status);return r.ok===true;}catch(e){console.warn('GPT-Live hangup no confirmado',e.message);}}
 async function stopVoice(item,token,closingEvent=false){
  if(!item)return false;
  if(token){item.cancelledTokens??=new Set();item.cancelledTokens.add(token);if(item.cancelledTokens.size>128)item.cancelledTokens.delete(item.cancelledTokens.values().next().value);}
@@ -46,10 +46,23 @@ async function stopVoice(item,token,closingEvent=false){
  clearTimeout(item.voiceTimer);item.voiceTimer=null;item.directAudio?.stop();item.directAudio=null;item.sideband=null;
  try{side?.close();}catch{}
  item.voiceClosing=true;
- const task=(async()=>{let cleared=true;const closeModel=hangup(id);if(!closingEvent){if(item.avatar?.interruptConfirmed)cleared=await item.avatar.interruptConfirmed();else item.avatar?.interrupt();if(cleared)item.avatar?.command('agent.stop_listening');}await closeModel;if(!cleared)throw Object.assign(Error('LiveAvatar no confirmó el vaciado de audio'),{status:502});return true;})();
+ const task=(async()=>{let cleared=true;const closeModel=hangup(id);if(!closingEvent){if(item.avatar?.interruptConfirmed)cleared=await item.avatar.interruptConfirmed();else item.avatar?.interrupt();if(cleared)item.avatar?.command('agent.stop_listening');}const ok=await closeModel;if(item.mode==='unieco'&&ok!==true){item.unconfirmedVoice=true;return false;}if(!cleared)throw Object.assign(Error('LiveAvatar no confirmó el vaciado de audio'),{status:502});return true;})();
  item.voiceCloseTask=task;try{return await task;}finally{if(item.voiceCloseTask===task){item.voiceClosing=false;item.voiceCloseTask=null;item.closingVoiceToken=null;}}
 }
-async function stop(handle){if(santaClosings.has(handle))return santaClosings.get(handle);const item=active.get(handle);if(!item)return false;active.delete(handle);clearTimeout(item.timer);clearTimeout(item.santaSetupTimer);clearTimeout(item.santaWarningTimer);clearTimeout(item.santaHardTimer);const task=stopVoice(item,null,true);if(item.mode==='santa'){const closing=(async()=>{try{item.avatar?.close();item.ws?.close(1000,'Llamada finalizada');await task.catch(e=>console.warn('[Audio] cierre de Santa:',e.message));await item.avatarStartTask;await item.avatar?.close();return true;}finally{santaClosings.delete(handle);}})();santaClosings.set(handle,closing);return closing;}try{item.avatar?.close();item.ws?.close(1000,'Evento finalizado');}catch{}await task.catch(e=>console.warn('[Audio] cierre del evento:',e.message));return true;}
+async function stop(handle){if(santaClosings.has(handle))return santaClosings.get(handle);const item=active.get(handle);if(!item)return false;active.delete(handle);clearTimeout(item.timer);clearTimeout(item.santaSetupTimer);clearTimeout(item.santaWarningTimer);clearTimeout(item.santaHardTimer);const hasVoice=!!(item.voiceToken||item.voiceCloseTask),pending=item.starting;
+ const task=stopVoice(item,null,true);
+ if(item.mode==='unieco'){
+  const voice=task.catch(()=>false);
+  try{
+   const first=item.avatar?.close();
+   try{item.ws?.close(1000,'Fin de diálogo');}catch{}
+   await item.avatarStartTask;
+   const avatarOK=await (first??item.avatar?.close());
+   const voiceOK=await voice;
+   return !pending&&!item.unconfirmedVoice&&(!hasVoice||voiceOK===true)&&avatarOK===true;
+  }catch{return false;}
+ }
+ if(item.mode==='santa'){const closing=(async()=>{try{item.avatar?.close();item.ws?.close(1000,'Llamada finalizada');await task.catch(e=>console.warn('[Audio] cierre de Santa:',e.message));await item.avatarStartTask;await item.avatar?.close();return true;}finally{santaClosings.delete(handle);}})();santaClosings.set(handle,closing);return closing;}try{item.avatar?.close();item.ws?.close(1000,'Evento finalizado');}catch{}await task.catch(e=>console.warn('[Audio] cierre del evento:',e.message));return true;}
 function health(origin){return {ok:true,version:VERSION,model:MODEL,avatar:'LITE',configured:{openai:!!process.env.OPENAI_API_KEY,liveavatar:avatarConfigured(avatarEnv("event",origin))},activeSessions:active.size,maxActiveSessions:MAX_SESSIONS,maxSessionSeconds:MAX_SECONDS,bridge:'webrtc-sideband-pcm-direct',browserFallback:true,santaDemo:avatarConfigured(santaEnv())&&!!process.env.OPENAI_API_KEY};}
 async function attachDirect(item,handle,token){
  const route=new WebSocket('wss://api.openai.com/v1/live/sessions/'+encodeURIComponent(item.id)+'/attach',{headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},handshakeTimeout:4500,perMessageDeflate:false,maxPayload:2*1024*1024});
@@ -78,7 +91,8 @@ async function handler(req,res){
   if(pathname==='/api/live/voice-stop'){const item=active.get(String(body.handle||''));if(item?.mode==='santa')return send(res,409,{error:'Para finalizar Santa, cuelga la llamada completa'});return send(res,200,{closed:await stopVoice(item,String(body.voiceToken||'')||null)});}
   if(pathname==='/api/live/prepare'){
    if(req.headers.origin===INSTITUTION&&!authorizedOperator(body.operatorAccess))return send(res,403,{error:'Acceso de producción no autorizado'});
-   const mode=body.mode==='santa'?'santa':'event';if(body.mode&&body.mode!=='event'&&body.mode!=='santa')return send(res,400,{error:'Modalidad no válida'});
+   if(body.mode==='unieco'&&req.headers.origin!==INSTITUTION)return send(res,403,{error:'Origen no autorizado'});
+   const mode=body.mode==='unieco'?'unieco':body.mode==='santa'?'santa':'event';if(body.mode&&body.mode!=='unieco'&&body.mode!=='event'&&body.mode!=='santa')return send(res,400,{error:'Modalidad no válida'});
    let seconds=MAX_SECONDS;if(mode==='santa'){if(body.demo!==true)return send(res,400,{error:'Navidad ECO solo está habilitado para demostraciones con adultos y datos ficticios'});seconds=duration(body.durationMinutes);if(MAX_SECONDS)seconds=Math.min(seconds,MAX_SECONDS);if([...active.values()].some(x=>x.mode==='santa')||santaClosings.size)return send(res,429,{error:'Ya existe una llamada de Santa. Finalízala antes de iniciar otra.'});santaRequests=santaRequests.filter(x=>now()-x<3600000);if(santaRequests.length>=12)return send(res,429,{error:'Límite de demostraciones por hora alcanzado'});}
    if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(mode,req.headers.origin)))return send(res,503,{error:'El motor de esta modalidad no está configurado'});
    console.info('[AvatarECO] preparación solicitada');
@@ -89,11 +103,13 @@ async function handler(req,res){
   if(!item||!item.avatar?.ready||item.starting||item.voiceClosing||item.voiceToken)return send(res,409,{error:'Primero prepara el avatar; una sesión por diálogo'});
   if(typeof body.sdp!=='string'||!body.sdp.startsWith('v=0')||!body.sdp.includes('m=audio')||body.sdp.length>120000)return send(res,400,{error:'SDP WebRTC no válido'});
   const isSanta=item.mode==='santa';if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(item.mode,item.origin)))return send(res,503,{error:'Motor no disponible'});if(isSanta&&item.santaUsed)return send(res,409,{error:'Inicia una llamada nueva de Santa'});
-  const instructions=isSanta?buildSantaPrompt(demoData(body.demoData),item.seconds):typeof body.instructions==='string'?body.instructions:'';
+  const uni=item.mode==='unieco';
+  if(uni&&item.origin!==req.headers.origin)return send(res,403,{error:'Origen no autorizado'});
+  const instructions=uni?require('./unieco.cjs')(body.eventText,body.knowledgeText):isSanta?buildSantaPrompt(demoData(body.demoData),item.seconds):typeof body.instructions==='string'?body.instructions:'';
   if(instructions.length>90000)return send(res,413,{error:'El prompt completo supera los 90 000 caracteres; reduce el contexto antes de iniciar. No se recortó silenciosamente.'});
   const token=typeof body.voiceToken==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(body.voiceToken)?body.voiceToken:randomBytes(16).toString('hex');
   if(item.cancelledTokens?.has(token))return send(res,409,{error:'Intervención cancelada por producción'});
-  const opening=isSanta?GREETING:typeof body.opening==='string'?body.opening:'';if(opening.length>20000)return send(res,413,{error:'El guion supera 20 000 caracteres; no se recortó.'});
+  const opening=uni?'':isSanta?GREETING:typeof body.opening==='string'?body.opening:'';if(opening.length>20000)return send(res,413,{error:'El guion supera 20 000 caracteres; no se recortó.'});
   const session={model:MODEL,store:false,instructions:(instructions||'Habla en español de México con naturalidad.')+'\nEscucha con atención, cede la palabra cuando te interrumpan. No hagas preguntas por obligación. Responde directamente, sin delegación ni herramientas.',audio:{output:{voice:isSanta?santaVoice(process.env,'destello'):(process.env.OPENAI_LIVE_VOICE||'marin')}},client:{data_channel:{allowed_client_events:['session.close'],allowed_server_events:['session.started','session.closed','session.input_transcript.delta','session.output_transcript.delta','session.usage.updated','error'].map(type=>({type}))}}};
   if(isSanta){session.instructions=instructions;session.client.data_channel.allowed_client_events.push('session.instructions.append');session.client.data_channel.allowed_server_events=[{type:'session.started'},{type:'session.closed'},{type:'error'}];session.input=[{role:'developer',content:[{type:'input_text',text:GREETING}]}];item.santaUsed=true;}else if(opening)session.input=[{role:'developer',content:[{type:'input_text',text:body.scripted===true?'Pronuncia AHORA una sola vez el siguiente guion exactamente como está escrito, como una maestra de ceremonias profesional ante un auditorio: alegría audible, entusiasmo positivo, energía, ritmo dinámico, énfasis natural y calidez. No grites ni agregues, resumas, preguntes, saludes de nuevo o improvises palabras. Sigue la dirección vocal del bloque. Luego guarda silencio hasta que producción cierre la intervención. GUION:\n'+opening:'Comienza ahora con esta apertura, en español de México, y después escucha: '+opening}]}];
   item.starting=true;item.voiceToken=token;item.avatar.setVoiceToken(token);item.loggedTranscript=false;console.info('[OpenAI] inicio '+(body.scripted?'locución':'diálogo')+' · caracteres de apertura '+opening.length);

@@ -7,7 +7,7 @@ function createAvatar({env,WS,send,onReady,onEnd,onFailure,maxSeconds,fetcher=fe
  let tailTimer=null,clearWait=null,audioSent=false,desiredListening=false,voiceToken=null;const utteranceOwners=new Map();
  function stopRemote(){
   if(!id||stopTask)return stopTask;
-  stopTask=fetcher(URL_BASE+'/stop',{method:'POST',headers:{'X-API-KEY':env.LIVEAVATAR_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({session_id:id,reason:'USER_CLOSED'}),signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)console.warn('LiveAvatar stop HTTP',r.status);}).catch(()=>console.warn('LiveAvatar stop not confirmed'));
+  stopTask=fetcher(URL_BASE+'/stop',{method:'POST',headers:{'X-API-KEY':env.LIVEAVATAR_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({session_id:id,reason:'USER_CLOSED'}),signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)console.warn('LiveAvatar stop HTTP',r.status);return r.ok===true;}).catch(()=>{console.warn('LiveAvatar stop not confirmed');return false;});
   return stopTask;
  }
  function close(){closing=true;clearTimeout(tailTimer);tailTimer=null;settleClear(false);clearInterval(heartbeat);try{if(socket?.readyState<2)socket.close();}catch(_){}if(id&&!stopping)return stopRemote();return stopTask;}

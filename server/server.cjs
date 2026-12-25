@@ -88,7 +88,31 @@ async function handler(req,res){
    const mode=body.mode==='unieco'?'unieco':body.mode==='santa'?'santa':'event';if(body.mode&&body.mode!=='unieco'&&body.mode!=='event'&&body.mode!=='santa')return send(res,400,{error:'Modalidad no válida'});
    let seconds=MAX_SECONDS;if(mode==='santa'){if(body.demo!==true)return send(res,400,{error:'Navidad ECO solo está habilitado para demostraciones con adultos y datos ficticios'});seconds=duration(body.durationMinutes);if(MAX_SECONDS)seconds=Math.min(seconds,MAX_SECONDS);if([...active.values()].some(x=>x.mode==='santa')||santaClosings.size)return send(res,429,{error:'Ya existe una llamada de Santa. Finalízala antes de iniciar otra.'});santaRequests=santaRequests.filter(x=>now()-x<3600000);if(santaRequests.length>=12)return send(res,429,{error:'Límite de demostraciones por hora alcanzado'});}
    if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(mode,req.headers.origin)))return send(res,503,{error:'El motor de esta modalidad no está configurado'});
-   const brief=mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null;
+   let preset=null;
+   if('mobileAccess' in body){
+    const access=body.mobileAccess;
+    if(mode!=='unieco'||typeof access!=='string'||!/^[a-f0-9]{64}$/.test(access)||Object.keys(body).length!==2)return send(res,403,{error:'Enlace no válido'});
+    try{
+     const crypto=require('node:crypto');
+     const env=process.env,digest=env.ECO_MOBILE_DIGEST;
+     if(!/^[a-f0-9]{64}$/.test(digest)||!crypto.timingSafeEqual(Buffer.from(digest,'hex'),crypto.createHash('sha256').update(access).digest()))throw Error();
+     const n=Number(env.ECO_MOBILE_COUNT);
+     if(!Number.isSafeInteger(n)||n<1||n>512||String(n)!==env.ECO_MOBILE_COUNT)throw Error();
+     let encoded='';
+     for(let i=0;i<n;i++){
+      const part=env['ECO_MOBILE_PART_'+i];
+      if(!part||part.length>3000||(i<n-1&&part.length!==3000))throw Error();
+      encoded+=part;
+     }
+     const packed=Buffer.from(encoded,'base64');
+     if(packed.toString('base64')!==encoded)throw Error();
+     const raw=require('node:zlib').gunzipSync(packed,{maxOutputLength:1048576});
+     if(crypto.createHash('sha256').update(raw).digest('hex')!==env.ECO_MOBILE_SHA256)throw Error();
+     const cfg=JSON.parse(raw.toString('utf8'));
+     preset=require('./unieco.cjs')(cfg.eventText,cfg.knowledgeText);
+    }catch{return send(res,403,{error:'Enlace no válido o no disponible'})}
+   }
+   const brief=preset || (mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
    console.info('[AvatarECO] preparación solicitada');
    if(MAX_SESSIONS&&active.size>=MAX_SESSIONS)return send(res,429,{error:'Se alcanzó el máximo de sesiones simultáneas'});
    const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});

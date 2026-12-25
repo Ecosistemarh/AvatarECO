@@ -1,0 +1,16 @@
+{
+  "name":"Avatar ECO",
+  "short_name":"Avatar ECO",
+  "id":"./",
+  "lang":"es-MX",
+  "start_url":"./index.html?app=1",
+  "scope":"./",
+  "display":"standalone",
+  "background_color":"#070706",
+  "theme_color":"#202530",
+  "icons":[
+    {"src":"./icons/eco-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"./icons/eco-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"./icons/eco-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

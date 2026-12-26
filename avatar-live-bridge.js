@@ -105,6 +105,7 @@ class EcoLiveBridge{
    this.emit('transcript',{role:'user',delta:m.delta,start:m.start_ms,end:m.end_ms});
   }else if(m.type==='session.output_transcript.delta'){this.suppressed=false;this.emit('transcript',{role:'assistant',delta:m.delta,start:m.start_ms,end:m.end_ms});}
   else if(m.type==='session.closed')this.emit('voiceError',{reason:'OpenAI cerró la intervención'});
+  else if(this.mode==='unieco'&&m.type==='error'&&m.error?.code==='responses_validation_failed')this.emit('referenceUnavailable',{});
   else if(m.type==='error')this.emit('voiceError',{reason:m.error?.message||'Error GPT-Live'});else if(m.type==='session.usage.updated')this.emit('usage',m);
   }catch(e){if(valid())this.emit('voiceError',{reason:e.message});}};
   ch.onclose=()=>{if(valid())this.emit('voiceError',{reason:'Canal GPT-Live cerrado'});};

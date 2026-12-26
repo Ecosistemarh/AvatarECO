@@ -556,7 +556,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  function sync(){
 
   run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused||!!run.cutting||!!run.awaitSpeech;
-  note(run.paused?'En pausa · sesión abierta':run.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');controls();
+  note(run.paused?'En pausa · sesión abierta':run.muted?'Micrófono silenciado':run.noReference?'Escuchando · sin referencia detallada':'Escuchando · habla cuando quieras');controls();
  }
  async function end(s,reason){
   if(!s||s!==run)return;
@@ -654,14 +654,16 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    const fail=()=>end(s,'Conexión interrumpida. Verifica el acceso y el audio.');
    const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:(type,data)=>{
     if(type==='voiceError')return fail();
-    if(s!==run||!s.ready)return;
+    if(s!==run)return;
+    if(type==='referenceUnavailable'){s.noReference=true;note('Referencia detallada no disponible.');return}
+    if(!s.ready)return;
     if(type==='floorReady'){s.cutting=false;s.awaitSpeech=true;return}
     if(type==='speakStart'&&s.awaitSpeech){s.awaitSpeech=false;s.video.muted=!!s.paused}
     if(s.paused)return;
     if(type==='transcript')return hear(s,data);
     if(type==='speakEnd'||type==='interrupted'){clearTimeout(s.wordTimer);s.fragment=''}
     if(type==='speakStart'){s.fragment='';note('Sofía está hablando')}
-    if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
+    if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':s.noReference?'Escuchando · sin referencia detallada':'Escuchando · habla cuando quieras');
    },onError:fail});
    await bridge.prepare(preset?{mode:'unieco',mobilePreset:true}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    const started=performance.now();

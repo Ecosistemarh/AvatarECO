@@ -383,9 +383,11 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  #uniPanel #uStage{display:none}
  #uniPanel.handset .uEditor,#uniPanel.handset #uProject,#uniPanel.handset #uMobile,#uniPanel.handset #uTime{display:none}
  #uniPanel.handset :is(#uBack,#uHealth,#uFloor,#uPause,#uMic,#uPlay),
- #uniPanel.handset:not(.running) #uEnd,
- #uniPanel.handset.running:not(.retryAudio) #uStart,
- #uniPanel.handset.retryAudio #uEnd{display:none!important}
+ #uniPanel.handset:not(.running) #uEnd{display:none!important}
+ #uniPanel.handset .uControls #uStart{width:46px;height:46px;padding:0;display:grid;place-items:center;border-radius:50%;opacity:1;color:white;background:#ae1028}
+ #uniPanel.handset #uStart[data-voice="connecting"]{background:#835400}
+ #uniPanel.handset #uStart[data-voice="live"]{background:#08734d}
+ #uniPanel.handset #uStart[data-voice="live"] .slash{display:none}
  #uniPanel.handset #uVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#10151e}
  #uniPanel.handset #uStage strong{font-size:clamp(22px,5vw,38px)}
  #uniPanel.handset #uStage p{color:#dce2ed;margin:8px auto}
@@ -416,7 +418,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  let waitingVisible=false;
  function device(on){
   mobile=on;panel.classList.toggle('handset',on);
-  q('Start').textContent=on?'Iniciar':'Iniciar diálogo';
+  if(on)q('Start').innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/><path class="slash" d="M2 2l20 20"/></svg>';
+  else{q('Start').textContent='Iniciar diálogo';q('Start').removeAttribute('aria-label');delete q('Start').dataset.voice}
   q('End').textContent=on?'Finalizar':'Terminar';
   note(on?'Listo para iniciar':'Revisa Evento y Conocimiento antes de iniciar.');
   controls();
@@ -466,6 +469,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   q('Mobile').disabled=!!run||closing;
   if(!run)q('Play').hidden=true;
   for(const id of ['Start','Text','Import','Clear','File'])q(id).disabled=!!run||closing;
+  if(mobile){
+   const mic=q('Start');
+   mic.disabled=closing||!!run?.touched;
+   mic.dataset.voice=run?.ready?'live':run?.touched?'connecting':'off';
+   mic.setAttribute('aria-label',run?.ready?'Micrófono activo':run?.touched?'Conectando micrófono':'Activar micrófono');
+  }
   q('Back').disabled=closing;q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;q('Floor').disabled=!run?.ready||run.paused||run.muted;
   q('Pause').textContent=run?.paused?'Reanudar':'Pausar';
   q('Mic').textContent=run?.muted?'Activar micrófono':'Silenciar micrófono';
@@ -598,7 +607,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  async function end(s,reason){
   if(!s||s!==run)return;
   cancelResume(s);run=null;closing=true;controls();
-  s.releasePlay?.(false);clearTimeout(s.wordTimer);clearInterval(s.clock);
+  s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
   if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
@@ -619,11 +628,17 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   const track=s.stream.getAudioTracks()[0],pc=s.bridge.pc;
   // Comprobar el transporte sin exigir que el público hable para ver a Sofía.
   const baseline=async()=>{
-   if(!pc.getStats)throw Error('WebRTC sin estadísticas');
-   const stats=await pc.getStats();
-   let packets=0;
-   stats.forEach(r=>{if(r.type==='outbound-rtp'&&(r.kind||r.mediaType)==='audio')packets+=r.packetsSent||0});
-   return packets;
+   const sender=pc.getSenders?.().find(x=>x.track===track);
+   const packets=report=>{
+    let total=0;
+    report?.forEach(r=>{if(r.type==='outbound-rtp'&&(r.kind||r.mediaType||'audio')==='audio')total+=r.packetsSent||0});
+    return total;
+   };
+   // Safari puede ofrecer estadísticas solo por emisor. Esta conexión solo envía audio.
+   let count=0;
+   try{count=packets(await pc.getStats())}catch{}
+   if(!count&&sender?.getStats)try{count=packets(await sender.getStats())}catch{}
+   return count;
   };
   const first=await baseline();
   while(run===s){
@@ -633,45 +648,25 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    await new Promise(resolve=>setTimeout(resolve,80));
   }
  }
- async function mobileVoice(s,askMic){
-  const activate=async gesture=>{
-   prepareAudioFromGesture();
-   if(!gesture||!s.stream){
-    const input=gesture?await askMic():await s.input;
-    if(run!==s||document.hidden){input.getTracks().forEach(t=>t.stop());throw Error('Cancelado')}
-    s.stream=input;
-    input.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
-   }
-   if(run!==s)return;
+ function openVoice(s){
+  if(!s||s!==run||s.touched||document.hidden)return;
+  s.touched=true;controls();note('Conectando micrófono…');
+  prepareAudioFromGesture();
+  try{
    const ctx=gestureAudioContext;
-   if(!ctx)throw Error('Audio no disponible');
-   s.video.muted=false;
-   await bounded(Promise.all([ctx.resume(),s.video.play()]),gesture?5000:1200,'Audio bloqueado');
-   if(ctx.state!=='running')throw Error('Audio bloqueado');
-   s.bridge.ctx=ctx;s.bridge.mic=s.stream;
-  };
-  try{await activate(false);return}catch(e){
-   if(run!==s)return;
-   if(!s.stream&&e.name!=='NotAllowedError')throw e;
-  }
-  s.video.muted=true;s.video.play().catch(()=>{});
-  panel.classList.add('retryAudio');q('Start').disabled=false;note('Toca Iniciar para activar la voz.');
-  await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>s.releasePlay?.(Error('Audio bloqueado')),20000);
-   s.releasePlay=err=>{
-    clearTimeout(timer);
-    panel.classList.remove('retryAudio');s.retryAudio=null;s.releasePlay=null;controls();
-    if(err)reject(err);else resolve();
-   };
-   s.retryAudio=()=>{
-    clearTimeout(timer);q('Start').disabled=true;s.retryAudio=null;
-    activate(true).then(()=>s.releasePlay?.(),err=>s.releasePlay?.(err));
-   };
-  });
+   const input=s.askMic().then(stream=>{
+    if(run!==s){stream.getTracks().forEach(t=>t.stop());throw Error('Cancelado')}
+    s.stream=stream;
+    stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
+   });
+   if(s.attached)s.video.muted=false;
+   s.audio=bounded(Promise.all([input,ctx?.resume(),s.attached?s.video.play():null]),30000,'Permiso pendiente');
+   s.audio.catch(e=>end(s,e.name==='NotAllowedError'?'Permite micrófono y audio y toca el icono.':'No se pudo activar el micrófono.'));
+   s.wake();
+  }catch{void end(s,'No se pudo activar el micrófono.')}
  }
- q('Start').onclick=()=>startUni();
- async function startUni(){
-  if(mobile&&run?.retryAudio){run.retryAudio();return}
+ q('Start').onclick=()=>mobile&&run?openVoice(run):startUni(mobile);
+ async function startUni(tapped=false){
   const preset=mobile;
   if(run||closing||(preset&&document.hidden))return;
   if(!preset&&texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
@@ -687,12 +682,9 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   try{
    const askMic=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
    if(preset){
-    s.input=askMic().then(input=>{
-     if(run!==s){input.getTracks().forEach(t=>t.stop());throw Error('Cancelado')}
-     input.getAudioTracks().forEach(t=>t.enabled=false);
-     s.stream=input;return input;
-    });
-    s.input.catch(()=>{});
+    s.askMic=askMic;
+    s.gesture=new Promise(resolve=>{s.wake=resolve});
+    if(tapped)openVoice(s);
    }
    const shared=!!(healthTask||connectionTask);
    let ok=await warmUni();
@@ -703,7 +695,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    note(mobile?'Conectando…':'Preparando micrófono…');
    const stream=preset?null:await askMic();
    if(s!==run){stream?.getTracks().forEach(t=>t.stop());return}
-   s.stream=stream;stream?.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
+   if(!preset)s.stream=stream;
+   stream?.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
    const fail=()=>end(s,'Conexión interrumpida. Verifica el acceso y el audio.');
    const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:(type,data)=>{
     if(type==='voiceError')return fail();
@@ -723,11 +716,22 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);
    await bridge.attach(s.video);if(run!==s)return;
-   if(preset)s.video.style.opacity='0';
    s.video.hidden=false;s.video.muted=preset;
    if(preset){
-    s.video.play().catch(()=>{});
-    await mobileVoice(s,askMic);
+    s.attached=true;
+    const early=s.touched;
+    if(!early){
+     s.video.play().catch(()=>{});
+     note('Toca el micrófono para comenzar.');
+     await bounded(s.gesture,60000,'Sin inicio');
+    }
+    if(run!==s)return;
+    await s.audio;
+    if(run!==s)return;
+    if(early){s.video.muted=false;await bounded(s.video.play(),5000,'Audio bloqueado')}
+    if(gestureAudioContext?.state!=='running')throw Error('Audio bloqueado');
+    bridge.mic=s.stream;bridge.ctx=gestureAudioContext;
+    note('Conectando voz…');
    }else{projectionStandby.hidden=true;await s.video.play()}
    if(run!==s)return;
    await bridge.begin('','',false,preset?{}:{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
@@ -735,10 +739,10 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     s.stream.getAudioTracks().forEach(t=>t.enabled=true);
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;
-    s.video.style.opacity='1';
+
    }
    s.ready=true;sync();
-  }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono y vuelve a iniciar.':e.briefRejected?e.message:s.mobile?'No se inició. Revisa el audio y la conexión.':'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
+  }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono y vuelve a iniciar.':e.briefRejected?e.message:s.mobile?(e.message==='Sin inicio'?'Sesión cerrada. Toca el micrófono para comenzar.':e.message==='Sin salida de micrófono'?'No se confirmó el envío de audio. Toca el micrófono para reintentar.':'No se inició. Revisa el audio y la conexión.'):'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
  };
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&waitingVisible&&mobile){waitingVisible=false;void startUni()}

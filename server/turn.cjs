@@ -14,5 +14,6 @@ async function takeFloor(item,token,emit){
  item.avatar.setVoiceToken(token);
  item.cutting=false;
  emit('floor_ready',{voiceToken:token});
+ item.resetDelegation?.resume?.();
 }
 module.exports=takeFloor;

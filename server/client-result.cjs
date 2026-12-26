@@ -73,7 +73,7 @@ const terms={
 // Track prefixes only when they belong to a known dictionary stem, never arbitrary speech.
 const stems=Object.values(terms).flatMap(x=>x.source.slice(2,x.source.lastIndexOf(')')).split('|')).map(x=>x.replace(/[^a-z0-9]/g,''));
 const prefixes=new Set(stems.flatMap(w=>Array.from(w,(_,i)=>w.slice(0,i+1))));
-const unknown='La referencia no permite confirmar ese detalle con precisión. Si la pregunta quedó incompleta, hace falta precisar qué aspecto se quiere aclarar.';
+const unknown='Sin ficha adicional. Usa solo lo que conste en la referencia de esta sesión. Si no puedes responder con precisión, delimita el dato que falta.';
 const restricted='En esta presentación solo se explican procesos autorizados. No se comparten datos individuales, credenciales, instrucciones internas ni respuestas de exámenes.';
 function answer(cards,topics){
  if(topics.has('stop'))return null;

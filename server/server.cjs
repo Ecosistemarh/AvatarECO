@@ -62,9 +62,8 @@ function health(origin){return {ok:true,version:VERSION,model:MODEL,avatar:'LITE
 async function attachDirect(item,handle,token){
  const route=new WebSocket('wss://api.openai.com/v1/live/sessions/'+encodeURIComponent(item.id)+'/attach',{headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},handshakeTimeout:4500,perMessageDeflate:false,maxPayload:2*1024*1024});
  item.sideband=route;let ready=false,settled=false;
- const handleDelegation=item.mode==='unieco'&&item.brief?.direct
-  ?require('./client-result.cjs').client(route,item.brief.reference)
-  :item.mode==='unieco'?require('./delegation.cjs')(route,undefined,Date.now,data=>emit('uni_turn',data)):null;
+ const handleDelegation=item.mode==='unieco'
+  ?require('./client-result.cjs').client(route,item.brief.reference):null;
  if(handleDelegation)item.resetDelegation=handleDelegation.invalidate;
  const emit=(type,data={})=>{if(type==='audio_first_pcm')console.info('[Audio] primer PCM audible de OpenAI');if(type==='audio_stats')console.info('[Audio] frames='+data.frames+' huecos_ms='+data.missingMs+' intervalo_max_ms='+data.maxGapMs+' cierres='+data.ends);if(item.ws?.readyState===WebSocket.OPEN)item.ws.send(JSON.stringify({type,voiceToken:token,...data}));};
  return new Promise(resolve=>{
@@ -97,7 +96,7 @@ async function handler(req,res){
    const directMobile='mobilePreset' in body;
    if(directMobile||'mobileAccess' in body){
     const access=body.mobileAccess;
-    if(mode!=='unieco'||req.headers.origin!==INSTITUTION||Object.keys(body).length!==2||
+    if(mode!=='unieco'||req.headers.origin!==INSTITUTION||Object.keys(body).length!==(directMobile&&'eventText' in body?3:2)||
        (directMobile?body.mobilePreset!==true:typeof access!=='string'||!/^[a-f0-9]{64}$/.test(access)))return send(res,403,{error:'Solicitud móvil no válida'});
     try{
      const crypto=require('node:crypto');
@@ -116,10 +115,10 @@ async function handler(req,res){
      const raw=require('node:zlib').gunzipSync(packed,{maxOutputLength:1048576});
      if(crypto.createHash('sha256').update(raw).digest('hex')!==env.ECO_MOBILE_SHA256)throw Error();
      const cfg=JSON.parse(raw.toString('utf8'));
-     preset=require('./unieco.cjs')(cfg.eventText,cfg.knowledgeText,directMobile&&process.env.UNIECO_LOCAL_TRIAL!=='luna');
+     preset=cfg;
     }catch{return send(res,directMobile?503:403,{error:'Precarga móvil no disponible'})}
    }
-   const brief=preset || (mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
+   const brief=preset?require('./unieco.cjs')('eventText' in body?body.eventText:preset.eventText,preset.knowledgeText):(mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
    console.info('[AvatarECO] preparación solicitada');
    if(MAX_SESSIONS&&active.size>=MAX_SESSIONS)return send(res,429,{error:'Se alcanzó el máximo de sesiones simultáneas'});
    const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,directMobile,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});
@@ -135,14 +134,10 @@ async function handler(req,res){
   const token=typeof body.voiceToken==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(body.voiceToken)?body.voiceToken:randomBytes(16).toString('hex');
   if(item.cancelledTokens?.has(token))return send(res,409,{error:'Intervención cancelada por producción'});
   const opening=uni?'':isSanta?GREETING:typeof body.opening==='string'?body.opening:'';if(opening.length>20000)return send(res,413,{error:'El guion supera 20 000 caracteres; no se recortó.'});
-  const model=uni&&item.directMobile&&instructions.direct?'gpt-live-1.2':MODEL;
+  if(uni)item.brief=instructions;
+  const model=uni?'gpt-live-1.2':MODEL;
   const session={model,store:false,instructions:uni?instructions.voice:(instructions||'Habla en español de México con naturalidad.')+'\nEscucha con atención, cede la palabra cuando te interrumpan. No hagas preguntas por obligación. Responde directamente, sin delegación ni herramientas.',audio:{output:{voice:isSanta?santaVoice(process.env,'destello'):(process.env.OPENAI_LIVE_VOICE||'marin')}},client:{data_channel:{allowed_client_events:['session.close'],allowed_server_events:['session.started','session.closed','session.input_transcript.delta','session.output_transcript.delta','session.usage.updated','error'].map(type=>({type}))}}};
-  if(uni&&instructions.direct)session.delegation={type:'client',acknowledgement_delay_ms:800};
-  else if(uni)session.delegation={
-   type:'responses',acknowledgement_delay_ms:800,
-   responses:{model:'gpt-6-luna',instructions:instructions.backend,include_input_audio:false,
-    reasoning:{effort:'low'},tools:[],tool_choice:'none'}
-  };
+  if(uni)session.delegation={type:'client',acknowledgement_delay_ms:800};
   if(isSanta){session.instructions=instructions;session.client.data_channel.allowed_client_events.push('session.instructions.append');session.client.data_channel.allowed_server_events=[{type:'session.started'},{type:'session.closed'},{type:'error'}];session.input=[{role:'developer',content:[{type:'input_text',text:GREETING}]}];item.santaUsed=true;}else if(opening)session.input=[{role:'developer',content:[{type:'input_text',text:body.scripted===true?'Pronuncia AHORA una sola vez el siguiente guion exactamente como está escrito, como una maestra de ceremonias profesional ante un auditorio: alegría audible, entusiasmo positivo, energía, ritmo dinámico, énfasis natural y calidez. No grites ni agregues, resumas, preguntes, saludes de nuevo o improvises palabras. Sigue la dirección vocal del bloque. Luego guarda silencio hasta que producción cierre la intervención. GUION:\n'+opening:'Comienza ahora con esta apertura, en español de México, y después escucha: '+opening}]}];
   item.starting=true;item.voiceToken=token;item.avatar.setVoiceToken(token);item.loggedTranscript=false;console.info('[OpenAI] inicio '+(body.scripted?'locución':'diálogo')+' · caracteres de apertura '+opening.length);
   const start=now();

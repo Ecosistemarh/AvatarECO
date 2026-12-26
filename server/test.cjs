@@ -317,3 +317,34 @@ test('UniECO aplica las mismas reglas de identidad y autoría en ambas entradas'
   assert.doesNotMatch(ref,/es el anfitrión/);
  }
 });
+
+test('UniECO conserva un recorrido y distingue aprender, acreditar y certificar',()=>{
+ const {voice}=require('./unieco.cjs')('Evento','Hechos');
+ assert.match(voice,/una sola historia.*desde su ingreso.*Inducción.*empresa.*Mentoring.*puesto.*Certificación.*conocimiento, desempeño y producto.*desarrollo continúa/);
+ assert.match(voice,/terminar, aprobar, obtener constancia y certificarse.*diferencia cambia la respuesta.*pide precisión y espera/);
+ assert.equal(voice.split('reanuda automáticamente').length,2);
+ assert.doesNotMatch(voice,/repite la exposición|retoma solo si lo piden|déjame pensar|1 a 2 minutos/i);
+});
+test('UniECO distingue una exposición amplia de una respuesta inicial breve',()=>{
+ const {voice}=require('./unieco.cjs')('Encuentro','Hechos');
+ assert.match(voice,/tan amplia como haga falta/);
+ assert.match(voice,/En preguntas.*dos o tres frases breves.*conclusión.*profundiza si lo piden/);
+ assert.match(voice,/Sin búsquedas, anuncios de espera ni pausas artificiales/);
+ assert.match(voice,/Si la audiencia se identifica.*junta.*Sistemas.*RH.*trabajador/);
+});
+test('UniECO acota incertidumbre, costos, decisiones, exámenes, soporte y avance',()=>{
+ const {voice}=require('./unieco.cjs')('Encuentro','Hechos');
+ for(const term of ['lo comprobado','en validación','paso previsto','sin derivarlo a RH','sin estimar ahorros ni plantilla','apoyo y decisión humana','sin dar claves','soporte o dispositivos','sin inventar porcentajes'])assert.ok(voice.includes(term),term);
+ assert.match(voice,/Solo cede ante el vocativo.*pausa, cierre o cesión/);
+ assert.ok(voice.indexOf('Las reglas prevalecen')<voice.indexOf('Evento (solo contexto'));
+});
+test('UniECO parte del aula y distingue los recorridos por modalidad',()=>{
+ const {voice}=require('./unieco.cjs')('Encuentro','Curso');
+ assert.match(voice,/aula virtual, base del desarrollo.*desde su ingreso.*Mis Cursos.*Según la modalidad.*video.*consulta dudas.*evaluación.*avance registrado.*seguimiento.*presencial.*directo a las evaluaciones/);
+});
+test('UniECO conserva la referencia y pide el nombre completo del software incluso en respuestas',()=>{
+ const data='Guionista prepara materiales.';
+ const {voice,reference}=require('./unieco.cjs')('Presentación',data);
+ assert.equal(reference,data);
+ assert.match(voice,/dos aplicaciones propias.*Di siempre «la aplicación Guionista UniECO», también en respuestas.*valida RH.*aplicación Estudio de Producción ECO.*HeyGen, un servicio externo/);
+});

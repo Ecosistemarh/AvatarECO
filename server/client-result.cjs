@@ -51,7 +51,7 @@ function reference(knowledge){
  const cards={};
  for(const [key,parts] of Object.entries(selections)){
   const sentences=parts.flatMap(([line,...idx])=>idx.map(i=>rows.get(approved[line])?.[i]));
-  if(key==='production')sentences.unshift('Guionista UniECO y Estudio de Producción ECO son aplicaciones propias desarrolladas para el ecosistema. RH valida los materiales y el contenido final. HeyGen es un servicio externo para generar el video del avatar.');
+  if(key==='production')sentences.unshift('La aplicación Guionista UniECO y la aplicación Estudio de Producción ECO son aplicaciones propias desarrolladas para el ecosistema. RH valida los materiales y el contenido final. HeyGen es un servicio externo para generar el video del avatar.');
   if(key==='studio')sentences.unshift('Estudio de Producción ECO es una aplicación propia que ensambla los videos institucionales. Integra diapositivas con el video del avatar generado por HeyGen, un servicio externo.');
   if(sentences.every(Boolean)&&countTokens(sentences.join(' '))<=400)cards[key]=sentences.join(' ');
  }

@@ -517,59 +517,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   panel.hidden=true;document.body.classList.remove('uniPage');document.title=originalTitle;$('tabUni').focus();
  };
  q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else popup.focus()};
- // Candidato de laboratorio. Los deltas se mantienen en memoria por turno.
  // Solo estado efímero. El motor conserva la conversación original.
- function cancelResume(s){
-  clearTimeout(s.resumeTimer);s.pendingTalk=false;s.ticket=null;s.answer='';s.played=false;
- }
- function follow(s,part){
-  if(!part.delta)return;
-  clearTimeout(s.resumeTimer);
-  const user=part.role==='user';
-  const key=user?'heard':'said';
-  if(s.lastRole!==key||performance.now()-s.lastPart>1800)s[key]='';
-  s.lastRole=key;s.lastPart=performance.now();
-  s[key]=((s[key]||'')+part.delta).slice(-480);
-  const text=normalizeSpoken(s[key]);
-  if(/\b(pasemos a (las )?preguntas|abrimos (el espacio de )?preguntas|preguntas y respuestas finales|hasta aqui mi presentacion|ahora (les )?escucho sus preguntas|que preguntas tienen|abro el espacio (de|para) preguntas|alguna pregunta|tienen preguntas|ahora si sus preguntas|termina la (presentacion|exposicion))\b/.test(text)||
-     (user&&/^(?:oye )?(?:sofia )?(termina|detente|finaliza|cierra|ya no sigas|no continues|gracias eso es todo)\b/.test(text))){
-   s.phase='closed';cancelResume(s);return;
-  }
-  if(s.phase==='closed'&&user){cancelResume(s);return}
-  if(user){
-   if(/^(?:(?:oye|perdon|disculpa) )?(?:sofia )?(espera|pausa|un momento|alto|deja hablar|cede la palabra|dale la palabra|te pido que esperes|dejame hablar)\b/.test(text)){
-    if(s.phase==='talk')s.phase='held';
-    cancelResume(s);return;
-   }
-   if(/\b(te cedo la palabra|te dejo (para )?que lo hagas|adelante con (tu|la) (exposicion|presentacion)|puedes empezar tu presentacion|te doy la palabra|comienza tu presentacion)\b/.test(text)||
-      (s.phase==='held'&&/^(?:sofia )?(continua|sigue|prosigue|retoma)\b/.test(text))){
-    s.phase='talk';s.fragment='';cancelResume(s);return true;
-   }
-   if(s.ticket){s.answer='';s.played=false}
-  }else if(s.ticket&&!s.cutting){
-   s.answer=((s.answer||'')+part.delta).slice(-600);
-   if(s.played&&!s.bridge.speaking)checkResume(s);
-   if(/\b(como (les )?decia|retomando|volviendo (a|al)|donde nos quedamos|sigamos con|continuando con|vuelvo (a|al)|retomo (la|el)|prosigo con)\b/.test(text))cancelResume(s);
-  }
- }
- function checkResume(s){
-  if(!s.ticket||!s.played||!s.answer||s.answer.trim().endsWith('?')||
-   /^(dime|te escucho|si|adelante|claro dime|claro|dime por favor)$/.test(normalizeSpoken(s.answer)))return;
-  // Una promesa de consulta no resuelve la pregunta.
-  const filler=/^(?:(?:muy )?(?:buena pregunta|excelente pregunta|claro|si|un momento|permiteme|a ver) )*(?:(?:dejame|permiteme|voy a|lo voy a) (?:checar|averiguar|verificar|consultar|investigar|revisar|pensar|buscar)(?:lo|la)?(?: un momento| eso| ese dato| la informacion)?|estoy pensando|buena pregunta|un momento|permiteme)$/;
-  const repair=normalizeSpoken(s.answer).split(/ (?=dejame |voy a |estoy pensando)/).every(chunk=>filler.test(chunk));
-  if(!repair&&!s.pendingTalk)return;
-  clearTimeout(s.resumeTimer);
-  s.resumeTimer=setTimeout(()=>{
-   if(run!==s||!s.ticket||(!repair&&(!s.pendingTalk||s.phase!=='talk'))||s.cutting||s.bridge.speaking||s.paused||s.muted)return;
-   const ticket=s.ticket,continueTalk=s.pendingTalk&&s.phase==='talk';cancelResume(s);s.requested=ticket;
-   if(!s.bridge.send('resume_talk',{ticket,...(repair?{repair:true,continueTalk}:{})}))note('Sin enlace de continuación · micrófono disponible');
-  },950);
- }
+ // Una pausa de LiveAvatar solo delimita audio. La conversación conserva su propio hilo.
  function hear(s,part){
   if(!s.ready||s.paused||s.muted)return;
   const now=performance.now();
-  if(follow(s,part))return;
+
   if(part.role==='assistant'){
    s.echo=((s.echo||'')+part.delta).slice(-240);s.echoAt=now;
    return;
@@ -580,6 +533,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   s.fragment=((s.fragment||'')+part.delta).slice(0,240);
   const phrase=normalizeSpoken(s.fragment);
   clearTimeout(s.wordTimer);
+  // Separar el pase de una llamada inmediata incluso si llegan deltas sin pausa.
+  if(/\b(te cedo la palabra|te dejo (para )?que lo hagas|adelante con (tu|la) (exposicion|presentacion)|puedes empezar tu presentacion|te doy la palabra|comienza tu presentacion)$/.test(phrase)){s.fragment='';return}
   if(!/^(?:(?:oye|oiga|perdon|disculpa|disculpe|hola|espera|un momento) )?sofia(?: |$)/.test(phrase))return;
   const recentEcho=normalizeSpoken(s.echo);
   if(now-s.echoAt<3500&&/\bsofia\b/.test(recentEcho)&&(phrase==='sofia'||recentEcho.includes(phrase)))return;
@@ -593,20 +548,19 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  function takeFloor(s,manual=false){
   if(!s||s!==run||!s.ready||s.paused||s.muted||s.cutting||(!manual&&!s.bridge.speaking))return;
   clearTimeout(s.wordTimer);
-  cancelResume(s);s.pendingTalk=s.phase==='talk';s.requested=null;s.ignoreRepair=s.phase==='held'||/^(?:oye )?sofia (?:espera|pausa|detente|termina|alto|un momento|cede la palabra)\b/.test(normalizeSpoken(s.fragment));
   s.fragment='';s.cutting=true;s.video.muted=true;
   note('Te escucho · continúa con tu pregunta');
   if(!s.bridge.takeFloor())return end(s,'Canal de voz no disponible. Verifica el cierre.');
  }
  q('Floor').onclick=()=>takeFloor(run,true);
  function sync(){
-  if(run.paused||run.muted)cancelResume(run);
+
   run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused||!!run.cutting||!!run.awaitSpeech;
   note(run.paused?'En pausa · sesión abierta':run.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');controls();
  }
  async function end(s,reason){
   if(!s||s!==run)return;
-  cancelResume(s);run=null;closing=true;controls();
+  run=null;closing=true;controls();
   s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
@@ -701,14 +655,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:(type,data)=>{
     if(type==='voiceError')return fail();
     if(s!==run||!s.ready)return;
-    if(type==='resumeStatus'&&s.requested===data.ticket&&!data.sent){note('Continuación automática sin enlace · micrófono disponible');return}
-    if(type==='floorReady'){s.ticket=s.ignoreRepair?null:data.ticket;s.cutting=false;s.awaitSpeech=true;return}
+    if(type==='floorReady'){s.cutting=false;s.awaitSpeech=true;return}
     if(type==='speakStart'&&s.awaitSpeech){s.awaitSpeech=false;s.video.muted=!!s.paused}
     if(s.paused)return;
     if(type==='transcript')return hear(s,data);
     if(type==='speakEnd'||type==='interrupted'){clearTimeout(s.wordTimer);s.fragment=''}
-    if(type==='speakStart'){s.fragment='';clearTimeout(s.resumeTimer);s.played=true;note('Sofía está hablando')}
-    if(type==='speakEnd')checkResume(s);
+    if(type==='speakStart'){s.fragment='';note('Sofía está hablando')}
     if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':'Escuchando · habla cuando quieras');
    },onError:fail});
    await bridge.prepare(preset?{mode:'unieco',mobilePreset:true}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;

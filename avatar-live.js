@@ -410,9 +410,28 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
  <div class="uFoot"><div class="uState"><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div>
  <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uPlay" hidden>Activar audio</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
+ const marks=document.querySelector('header .ecoMarks');
+ if(marks)panel.querySelector('.uMark').replaceWith(marks.cloneNode(true));
  document.body.append(panel);
  const q=id=>panel.querySelector('#u'+id),note=s=>q('Status').textContent=s;
- const texts=['',''];
+ const neutralEvent=`Eres Sofía, instructora virtual de Universidad ECO. Espera a que alguien hable. Devuelve el saludo que escuches o usa «Hola». No hay anfitrión ni audiencia predeterminados. Usa nombres y cargos solo si se presentan en esta conversación. Los nombres de la pestaña Conocimiento sirven para explicar funciones del equipo. No los uses para identificar a quien habla. Si te presentan al grupo, salúdalo brevemente y espera.
+
+Cuando te cedan la palabra, presenta Universidad ECO una sola vez. Con un ejemplo cercano, explica cómo se aprende en el puesto, quién acompaña al colaborador y cómo se preparan los materiales. Distingue las aplicaciones propias Guionista UniECO y Estudio de Producción ECO del servicio externo HeyGen.
+
+Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el punto pendiente, salvo que te pidan esperar o terminar. Al concluir, invita a preguntas. Responde con hechos documentados, reconoce lo que desconozcas y protege los datos personales.`;
+ const texts=[neutralEvent,''];
+ // Solo las tres plantillas distribuidas, sin conservar nombres en el código.
+ const previousEvents=new Set([
+  'c1f777f3277aaade48ef526986c6879312ee727c916010a50612b383dfab0f4c',
+  'e5737c7bff4b09761ee8ce5aab56df148ce868be93fcbca49b4de948c8621775',
+  '2bb1d3bba970a2ef5d20c970be22fd415c0a06352178bd5b8b2a9e4cb39bbcba'
+ ]);
+ async function previousEvent(value){
+  const bytes=new TextEncoder().encode(value.replace(/\r\n/g,'\n'));
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return previousEvents.has(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''));
+ }
+ let checking=false;
  const names=['Evento','Conocimiento'],dirty=[false,false],key=i=>'AvatarECO.uni.v1.'+i;
  let tab=0,run=null,closing=false,mobile=false;
  let waitingVisible=false;
@@ -439,7 +458,19 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(dirty[i])return;
   try{
    const value=localStorage.getItem(key(i));
-   last[i]=value;texts[i]=value??'';status[i]=value===null?'Sin texto guardado':'Guardado';
+   last[i]=value;texts[i]=value??(i?'':neutralEvent);
+   status[i]=value===null?(i?'Sin texto guardado':'Plantilla institucional'):'Guardado';
+   if(!i&&value&&!run){
+    const check=checking=previousEvent(value);
+    controls();
+    check.then(known=>{
+     if(check!==checking||!known||dirty[0]||texts[0]!==value||run||localStorage.getItem(key(0))!==value)return;
+     texts[0]=neutralEvent;status[0]='Saludo neutral · original conservado';
+     if(!tab)q('Text').value=neutralEvent;
+    }).catch(()=>{status[0]='Revisa el saludo guardado'}).finally(()=>{
+     if(check===checking){checking=false;indicator();controls()}
+    });
+   }
   }catch{status[i]='Almacenamiento no disponible';}
  }
  function persist(i,remove=false){
@@ -449,8 +480,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     if(!remove)dirty[i]=true;
     status[i]='Cambió en otra ventana. Exporta tus cambios y recarga.';return;
    }
-   if(remove)localStorage.removeItem(key(i));else localStorage.setItem(key(i),texts[i]);
-   const expected=remove?null:texts[i];
+   const expected=remove?(i?null:''):texts[i];
+   if(expected===null)localStorage.removeItem(key(i));else localStorage.setItem(key(i),expected);
    if(localStorage.getItem(key(i))!==expected)throw Error();
    last[i]=expected;dirty[i]=false;status[i]=remove?'Borrado':'Guardado';
    if(remove){texts[i]='';q('Text').value='';}
@@ -469,6 +500,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   q('Mobile').disabled=!!run||closing;
   if(!run)q('Play').hidden=true;
   for(const id of ['Start','Text','Import','Clear','File'])q(id).disabled=!!run||closing;
+  if(checking&&!mobile)q('Start').disabled=true;
+  q('Export').disabled=!tab&&!!checking;
   if(mobile){
    const mic=q('Start');
    mic.disabled=closing||!!run?.touched;
@@ -481,14 +514,14 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  }
  q('Text').oninput=()=>{texts[tab]=q('Text').value;persist(tab)};
  q('Event').onclick=()=>choose(0);q('Facts').onclick=()=>choose(1);
- function replace(i,t){
+ function replace(i,t,updated=false){
   if(run||closing||i!==tab||!t?.trim()||(i===0&&t.length>16000))return note('Revisa la pestaña y el contenido. Solo Evento tiene un máximo de 16 000 caracteres.');
-  if(texts[i]&&!confirm('¿Reemplazar solo '+names[i]+'? Se sustituirá el texto actual.'))return;
-  texts[i]=t;q('Text').value=t;persist(i);note('Revisa Evento y Conocimiento antes de iniciar.');
+  if(texts[i]&&(i||last[i]!==null||dirty[i])&&!confirm('¿Reemplazar solo '+names[i]+'? Se sustituirá el texto actual.'))return;
+  texts[i]=t;q('Text').value=t;persist(i);note(updated?'Se importó la plantilla con saludo neutral.':'Revisa Evento y Conocimiento antes de iniciar.');
  }
  q('Clear').onclick=()=>{if(confirm('¿Eliminar solo '+names[tab]+' del editor y de este navegador?'))persist(tab,true)};
  q('Import').onclick=()=>q('File').click();
- q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>2048000)return note("El archivo excede el tamaño de la solicitud. No se importó.");if(!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{replace(i,await f.text())}catch{note('Lectura fallida.')}};
+ q('File').onchange=async()=>{const i=tab,f=q('File').files[0];q('File').value='';if(!f)return;if(f.size>2048000)return note("El archivo excede el tamaño de la solicitud. No se importó.");if(!f.name.endsWith('.txt')||f.name.startsWith(names[1-i]+'-'))return note('Verifica la pestaña y el archivo .txt.');try{const t=await f.text();if(!i&&await previousEvent(t))replace(i,neutralEvent,true);else replace(i,t)}catch{note('Lectura fallida.')}};
  q('Export').onclick=()=>{if(!confirm('¿Descargar únicamente '+names[tab]+' como texto privado sin cifrar?'))return;const a=document.createElement('a');a.download=names[tab]+'-ECO.txt';a.href=URL.createObjectURL(new Blob([texts[tab]],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
  const originalTitle=document.title;
  window.addEventListener('beforeunload',e=>{

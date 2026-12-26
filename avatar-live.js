@@ -397,12 +397,6 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  `;
  style.textContent+=`
  #uniPanel #uStage{display:none}
- #uniPanel:not(.handset) .uWorkspace{display:grid;grid-template-columns:min(30vw,32vh) minmax(0,1fr);gap:3vw;margin:0 3.5vw;min-height:0}
- #uniPanel .uWorkspace .uEditor{width:100%}
- #uniPanel.handset .uWorkspace{display:none}
- #uniPanel #uMonitor{position:relative;align-self:center;width:100%;aspect-ratio:480/854;max-height:96%;background:black;border-radius:12px;overflow:hidden}
- #uniPanel #uMirror{width:100%;height:100%;object-fit:contain}
- @media(max-width:760px){#uniPanel:not(.handset) .uWorkspace{display:flex;flex-direction:column;gap:0}#uniPanel #uMonitor{height:18vh;width:auto;flex:none;margin-top:6px}#uniPanel .uWorkspace .uEditor{flex:1}}
  #uniPanel.handset .uEditor,#uniPanel.handset #uProject,#uniPanel.handset #uMobile,#uniPanel.handset #uTime{display:none}
  #uniPanel.handset :is(#uBack,#uHealth,#uFloor,#uPause,#uMic,#uPlay),
  #uniPanel.handset:not(.running) #uEnd{display:none!important}
@@ -437,10 +431,10 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  document.head.append(style);
  panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button><button id="uMobile">Celular</button></div>
  <div id="uStage"><div><strong>Sofía</strong><p>Universidad ECO</p></div><video id="uVideo" playsinline hidden></video></div>
- <div class="uWorkspace"><div id="uMonitor"><video id="uMirror" muted playsinline></video></div><div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
+ <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
- <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div></div>
+ <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
  <div class="uFoot"><div class="uState"><span id="uSignal" aria-hidden="true" data-voice="off"></span><div><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div></div>
  <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uPlay" hidden>Activar audio</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  const marks=document.querySelector('header .ecoMarks');
@@ -473,7 +467,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  // Solo presentación. La espera nunca abre una sesión ni solicita permisos.
  const still=new URL('./espera/Sofia-Espera.png',location.href).href;
  const movie=new URL('./espera/Sofia-Bucle.mp4',location.href).href;
- let localClip,screenClip;
+ let screenClip;
  function clip(host){
   const v=host.ownerDocument.createElement('video');
   v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;background:black;transition:opacity .24s';
@@ -482,24 +476,26 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   const fallback=()=>{v.removeAttribute('src');v.load();v.style.background='black url("'+still+'") center/contain no-repeat'};
   v.addEventListener('error',fallback,{once:true});
   v.src=movie;
-  if(host!==q('Monitor'))v.addEventListener('loadedmetadata',()=>{
-   if(localClip?.currentTime)v.currentTime=localClip.currentTime;
-  },{once:true});
   v.play().catch(()=>{if(v.isConnected&&!v.error)fallback()});
   return v;
  }
+ // Escritorio: solo la ventana externa reproduce la espera y el vivo.
  function waiting(){
-  if(mobile||panel.hidden)return;
-  localClip??=clip(q('Monitor'));
-  if(projectionReady()&&screenClip?.ownerDocument!==popup.document)screenClip=clip(popup.document.body);
-  for(const v of [localClip,screenClip])if(v?.isConnected){
-   v.hidden=false;v.style.opacity='1';
-   if(v.paused&&v.hasAttribute('src'))v.play().catch(()=>{});
+  if(mobile||panel.hidden||!projectionReady())return;
+  if(screenClip?.ownerDocument!==popup.document){
+   clearClips();
+   screenClip=clip(popup.document.body);
+   popup.addEventListener('pagehide',clearClips,{once:true});
+   return;
   }
+  screenClip.hidden=false;screenClip.style.opacity='1';
+  if(screenClip.paused&&screenClip.hasAttribute('src'))screenClip.play().catch(()=>{});
  }
  function clearClips(){
-  for(const v of [localClip,screenClip])if(v){v.pause();v.remove()}
-  localClip=screenClip=null;
+  if(!screenClip)return;
+  const v=screenClip;screenClip=null;
+  v.ownerDocument.defaultView?.removeEventListener('pagehide',clearClips);
+  v.pause();v.remove();v.removeAttribute('src');v.load();
  }
  async function firstImage(s){
   const v=s.video;
@@ -516,13 +512,10 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   }),8000,'Sin imagen');
  }
  function revealLive(s){
-  const mirror=q('Mirror');
-  mirror.muted=true;mirror.srcObject=s.video.srcObject;
-  mirror.play().catch(()=>{});
-  for(const v of [localClip,screenClip])if(v){
-   v.style.opacity='0';
-   setTimeout(()=>{if(run===s){v.hidden=true;v.pause()}},260);
-  }
+  const v=screenClip;
+  if(!v)return;
+  v.pause();v.style.opacity='0';
+  setTimeout(()=>{if(run===s&&screenClip===v)v.hidden=true},260);
  }
  // En móvil, la espera local no interviene en el audio ni abre otra conexión.
  let phoneClip;
@@ -763,7 +756,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
   if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
-  if(!s.mobile){q('Mirror').srcObject=null;waiting();clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
+  if(!s.mobile){waiting();clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
   if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');}
   let confirmed=true;try{await s.bridge?.stop()}catch{confirmed=false;reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
   closing=false;if(!s.mobile)showStandby();controls();note(reason);return confirmed;

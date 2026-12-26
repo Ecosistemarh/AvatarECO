@@ -577,7 +577,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   const rest=phrase.split(/\bsofia\b/).pop().trim();
   if(!rest){
    s.wordTimer=setTimeout(()=>takeFloor(s),320);
-  }else if(/^(?:una pregunta|una duda|espera|alto|perdon|disculpa|puedes|puede|me puedes|dime|explicame|quiero|tengo|entonces|pero|para|que|quien|como|cuando|cuant[oa]s?|donde|por que|eso|ante|si|necesitamos|podrias|detente|ayudame)(?: |$)/.test(rest)){
+  }else if(/^(?:una pregunta|una duda|espera|alto|perdon|disculpa|puedes|puede|me puedes|dime|explicame|quiero|tengo|entonces|pero|para|que|quien|como|cuando|cuanto|cuantos|donde|por que|eso|ante|si|necesitamos|podrias|detente|ayudame)(?: |$)/.test(rest)){
    takeFloor(s);
   }
  }

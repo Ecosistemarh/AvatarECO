@@ -114,7 +114,7 @@ async function handler(req,res){
      const raw=require('node:zlib').gunzipSync(packed,{maxOutputLength:1048576});
      if(crypto.createHash('sha256').update(raw).digest('hex')!==env.ECO_MOBILE_SHA256)throw Error();
      const cfg=JSON.parse(raw.toString('utf8'));
-     preset=require('./unieco.cjs')(cfg.eventText,cfg.knowledgeText);
+     preset=require('./unieco.cjs')(cfg.eventText,cfg.knowledgeText,directMobile&&process.env.UNIECO_LOCAL_TRIAL!=='luna');
     }catch{return send(res,directMobile?503:403,{error:'Precarga móvil no disponible'})}
    }
    const brief=preset || (mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
@@ -134,7 +134,7 @@ async function handler(req,res){
   if(item.cancelledTokens?.has(token))return send(res,409,{error:'Intervención cancelada por producción'});
   const opening=uni?'':isSanta?GREETING:typeof body.opening==='string'?body.opening:'';if(opening.length>20000)return send(res,413,{error:'El guion supera 20 000 caracteres; no se recortó.'});
   const session={model:MODEL,store:false,instructions:uni?instructions.voice:(instructions||'Habla en español de México con naturalidad.')+'\nEscucha con atención, cede la palabra cuando te interrumpan. No hagas preguntas por obligación. Responde directamente, sin delegación ni herramientas.',audio:{output:{voice:isSanta?santaVoice(process.env,'destello'):(process.env.OPENAI_LIVE_VOICE||'marin')}},client:{data_channel:{allowed_client_events:['session.close'],allowed_server_events:['session.started','session.closed','session.input_transcript.delta','session.output_transcript.delta','session.usage.updated','error'].map(type=>({type}))}}};
-  if(uni)session.delegation={
+  if(uni&&!instructions.direct)session.delegation={
    type:'responses',acknowledgement_delay_ms:800,
    responses:{model:'gpt-6-luna',instructions:instructions.backend,include_input_audio:false,
     reasoning:{effort:'low'},tools:[],tool_choice:'none'}

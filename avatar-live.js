@@ -74,7 +74,23 @@ function preparedAudio(){if(!micReady())throw Error('El micrófono no está prep
 function prepareAudioFromGesture(){try{const AudioAPI=window.AudioContext||window.webkitAudioContext;if(AudioAPI){if(!gestureAudioContext||gestureAudioContext.state==='closed')gestureAudioContext=new AudioAPI();const ctx=gestureAudioContext;if(ctx.state!=='running'){ctx.resume()?.catch(()=>{});const source=ctx.createBufferSource();source.buffer=ctx.createBuffer(1,128,ctx.sampleRate);source.connect(ctx.destination);source.onended=()=>source.disconnect();source.start();}}}catch{}}
 document.addEventListener('pointerdown',prepareAudioFromGesture,{capture:true,passive:true});
 async function request(action,data={},ms=60000){const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),ms);try{const r=await fetch(CORPORATE_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...data}),redirect:'follow',credentials:'omit',cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('Apps Script respondió HTTP '+r.status+'.');let d;try{d=await r.json();}catch{throw Error('Apps Script no devolvió JSON. Revisa la versión y el acceso del despliegue.');}if(!d.ok)throw Error(d.error||'Solicitud rechazada');return d;}catch(e){if(e.name==='AbortError')throw Error('El motor tardó demasiado en responder.');if(e instanceof TypeError)throw Error('No se pudo conectar al motor. Revisa la red y la implementación.');throw e;}finally{clearTimeout(timer);}}
-async function connectMotor(){if(connectionTask)return connectionTask;motorState='checking';showPreparation();connectionTask=(async()=>{try{if(LIVE_BACKEND){const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),60000);let r,d;try{r=await fetch(LIVE_BACKEND+'/health',{cache:'no-store',signal:ctrl.signal});d=await r.json();}finally{clearTimeout(timer);}if(!r.ok||!d.configured?.openai||!d.configured?.liveavatar)throw Error('Configura las tres variables privadas en Render.');if(d.model!=='gpt-live-1.1')throw Error('Motor GPT-Live incompatible');motorVersion=d.version;motorReadyAt=Date.now();motorState='ready';motorError='';return true;}const d=await request('check',{},25000);if(!d.configured)throw Error('Faltan las claves API en Apps Script.');if(!['2.1','2.6','2.7'].includes(d.version))throw Error('Motor Apps Script incompatible.');motorVersion=d.version;motorState='ready';updatePerformance();motorError='';return true;}catch(e){motorState='error';motorError=e.name==='AbortError'?'Render no respondió durante el arranque. Pulsa Reintentar.':e.message;return false;}finally{connectionTask=null;showPreparation();}})();return connectionTask;}
+// Un solo GET en curso, también al regresar desde la caché de navegación.
+const keepVisible=LIVE_BACKEND&&location.origin==='https://ecosistemarh.github.io';
+let healthTimer,healthVisible=keepVisible&&!document.hidden;
+function armHealth(){
+ clearTimeout(healthTimer);
+ if(healthVisible)healthTimer=setTimeout(()=>{if(healthVisible&&!document.hidden)void connectMotor(true)},600000);
+}
+function visibleHealth(visible){
+ if(!keepVisible||healthVisible===visible)return;
+ healthVisible=visible;
+ if(!visible){clearTimeout(healthTimer);return}
+ armHealth();void connectMotor(motorState==='ready');
+}
+document.addEventListener('visibilitychange',()=>visibleHealth(!document.hidden));
+window.addEventListener('pagehide',()=>visibleHealth(false));
+window.addEventListener('pageshow',()=>visibleHealth(!document.hidden));
+async function connectMotor(quiet=false){if(connectionTask)return connectionTask;armHealth();if(!quiet){motorState='checking';showPreparation()}connectionTask=(async()=>{try{if(LIVE_BACKEND){const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),60000);let r,d;try{r=await fetch(LIVE_BACKEND+'/health',{cache:'no-store',signal:ctrl.signal});d=await r.json();}finally{clearTimeout(timer);}if(!r.ok||!d.configured?.openai||!d.configured?.liveavatar)throw Error('Configura las tres variables privadas en Render.');if(d.model!=='gpt-live-1.1')throw Error('Motor GPT-Live incompatible');motorVersion=d.version;motorReadyAt=Date.now();motorState='ready';motorError='';return true;}const d=await request('check',{},25000);if(!d.configured)throw Error('Faltan las claves API en Apps Script.');if(!['2.1','2.6','2.7'].includes(d.version))throw Error('Motor Apps Script incompatible.');motorVersion=d.version;motorState='ready';updatePerformance();motorError='';return true;}catch(e){motorState='error';motorError=e.name==='AbortError'?'Render no respondió durante el arranque. Pulsa Reintentar.':e.message;return false;}finally{connectionTask=null;if(!quiet||motorState!=='ready')showPreparation();}})();return connectionTask;}
 check.onclick=()=>{prepareAudioFromGesture();if(!LIVE_BACKEND&&!micReady())prepareMic(true);if(motorState!=='ready')connectMotor();};
 window.addEventListener('pagehide',releaseReserve);
 function alive(s){return !!s&&((live===s&&activeId===s.block.id)||prepared===s);}
@@ -331,7 +347,7 @@ window.ecoCanOpenSanta=()=>{if(presence||presenceTask||voiceEnding||playPending|
 render();
 showStandby('Producción preparada');document.body.classList.remove('eco-booting');fitText($('script'));fitText($('opening'));fitText($('followups'));
 // Preparar interfaz completa antes de consultar el motor. No grabar ni iniciar LiveAvatar.
-showPreparation();if(!LIVE_BACKEND)prepareMic().catch(()=>{});connectMotor().catch(()=>{});if(!LIVE_BACKEND)void loadSDK().catch(()=>{});
+showPreparation();if(!LIVE_BACKEND)prepareMic().catch(()=>{});if(!keepVisible||healthVisible)connectMotor().catch(()=>{});if(!LIVE_BACKEND)void loadSDK().catch(()=>{});
 window.addEventListener('beforeunload',()=>{releaseReserve();try{gestureAudioContext?.close()?.catch(()=>{});}catch{}});
 if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.github.io'){
  const panel=document.createElement('section');
@@ -551,7 +567,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   }).finally(()=>{healthTask=null});
   return healthTask;
  }
- $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);void warmUni();restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
+ $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);if(!document.hidden)void warmUni();restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
  q('Back').onclick=async()=>{
   if(closing)return;
   if(run&&(!confirm('¿Terminar el diálogo y volver a la consola?')||!await end(run,'Diálogo terminado.')))return;
@@ -629,6 +645,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
 
   if(!run.mobile&&(run.paused||run.muted))run.invalidateInput();
   run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused||!!run.cutting||!!run.awaitSpeech;
+  if(!run.mobile&&!run.paused&&!run.muted&&!run.link)run.recheckInput();
   paintTurn(run);controls();
  }
  async function end(s,reason){
@@ -671,6 +688,14 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(!s.mobile){
    s.inputAvailable=()=>available()&&s.bridge.ch?.readyState==='open';
    s.invalidateInput=()=>{revision++;last=null;view(false)};
+   // Al volver de silencio, obtener dos muestras nuevas sin esperar al ciclo de vigilancia.
+   s.recheckInput=async()=>{
+    const id=revision;
+    for(let i=0;i<3&&s===run&&revision===id&&!s.link;i++){
+     await sample();
+     if(!s.link&&i<2)await new Promise(resolve=>setTimeout(resolve,80));
+    }
+   };
    pc.addEventListener?.('connectionstatechange',()=>{if(s===run&&!s.inputAvailable())s.invalidateInput()});
   }
   track.onmute=()=>{if(s.mobile){last=null;view(false)}else s.invalidateInput()};

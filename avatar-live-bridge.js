@@ -1,6 +1,7 @@
 /* AvatarECO: WebRTC GPT-Live -> PCM24k -> LiveAvatar LITE; una fuente audible. */
 (function(){
 'use strict';
+const liveKit=()=>import('https://esm.sh/livekit-client@2.26.1?bundle');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function deadline(p,ms,label){let t;return Promise.race([p,new Promise((_,reject)=>{t=setTimeout(()=>reject(Error(label)),ms);})]).finally(()=>clearTimeout(t));}
 const institutional=()=>location.origin==='https://ecosistemarh.github.io';
@@ -39,6 +40,7 @@ class EcoLiveBridge{
   if(options.mobilePreset&&!this.briefReady)throw Error('Precarga no disponible');
   const u=new URL(this.base);u.protocol='wss:';u.pathname='/api/avatar/ws';u.searchParams.set('handle',this.handle);
   const ws=this.ws=new WebSocket(u);
+  if(this.mode==='unieco')this.sdkTask=liveKit().catch(()=>null);
   await deadline(new Promise((resolve,reject)=>{
    ws.onmessage=async ev=>{if(this.closed)return;try{const m=JSON.parse(ev.data);
     if(m.type==='avatar_media'){await this.connectRoom(m);return;}
@@ -77,7 +79,8 @@ class EcoLiveBridge{
   return this;
  }
  async connectRoom(m){
-  const sdk=await import('https://esm.sh/livekit-client@2.26.1?bundle');if(this.closed)return;
+  if(this.mode==='unieco'&&!this.ready&&!this.pc&&!this.draft)this.primeOffer();
+  const sdk=(await this.sdkTask)||await liveKit();if(this.closed)return;
   const room=this.room=new sdk.Room({adaptiveStream:false,dynacast:false});
   const add=track=>{if(this.closed||!track?.mediaStreamTrack)return;const t=track.mediaStreamTrack;if(!this.media.getTracks().some(x=>x.id===t.id)){for(const old of this.media.getTracks().filter(x=>x.kind===t.kind))this.media.removeTrack(old);this.media.addTrack(t);}};
   room.on(sdk.RoomEvent.TrackSubscribed,add);
@@ -101,6 +104,27 @@ class EcoLiveBridge{
   this.silentInput={source,dest};return dest.stream;
  }
  releaseSilentInput(){const s=this.silentInput;this.silentInput=null;if(!s)return;try{s.source.stop();s.source.disconnect();}catch{}for(const t of s.dest.stream.getTracks())t.stop();}
+ async localOffer(pc){await pc.setLocalDescription(await pc.createOffer())}
+ async waitIce(pc){
+  if(pc.iceGatheringState!=='complete')await deadline(new Promise(resolve=>{const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);resolve();}};pc.addEventListener('icegatheringstatechange',f);}),10000,'No se completó la conexión de red (ICE)');
+ }
+ // Preparar SDP e ICE locales en paralelo con LiveKit. Sin POST, captura ni voz remota.
+ primeOffer(){
+  let pc;
+  try{
+   if(!this.mic&&!(typeof RTCPeerConnection.prototype.addTransceiver==='function'&&
+    typeof RTCRtpSender!=='undefined'&&typeof RTCRtpSender.prototype.replaceTrack==='function'))return;
+   pc=new RTCPeerConnection();
+   const ch=pc.createDataChannel('oai-events');
+   const slot=this.mic?null:pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
+   if(this.mic)for(const t of this.mic.getAudioTracks()){t.enabled=false;pc.addTrack(t,this.mic)}
+   const draft=this.draft={pc,ch,slot};
+   draft.offer=this.localOffer(pc).then(()=>true,()=>{
+    if(this.draft===draft){this.draft=null;pc.close()}
+    return false;
+   });
+  }catch{pc?.close()}
+ }
  async begin(opening,context,scripted=false,options={}){
   if(this.closed||!this.ready||this.pc)throw Error('Sesión no preparada o ya iniciada');
   const warm=this.mode==='unieco'&&options.preconnect===true;
@@ -111,7 +135,9 @@ class EcoLiveBridge{
   if(this.closed)throw Error('Sesión cerrada');
   const epoch=++this.voiceEpoch, token=this.voiceToken=crypto.randomUUID();this.voiceAbort=new AbortController();this.audioRoute='pending';this.speaking=false;this.audioPending=false;this.suppressed=false;this.lastUser=0;
   const valid=()=>!this.closed&&this.voiceEpoch===epoch;
-  const pc=this.pc=new RTCPeerConnection();const ch=this.ch=pc.createDataChannel('oai-events');let started=false;
+  let draft=this.draft;this.draft=null;
+  if(draft&&(!!draft.slot!==warm||draft.pc.connectionState==='failed')){draft.pc.close();draft=null}
+  const pc=this.pc=draft?.pc||new RTCPeerConnection();const ch=this.ch=draft?.ch||pc.createDataChannel('oai-events');let started=false;
   ch.onmessage=ev=>{if(!valid())return;try{const m=JSON.parse(ev.data);if(m.type==='session.started'){started=true;this.emit('voiceReady',{});}else if(m.type==='session.input_transcript.delta'){
    const first=performance.now()-this.lastUser>900;this.lastUser=performance.now();
    // GPT-Live owns turn-taking. A transcript fragment alone is not proof of interruption.
@@ -128,12 +154,16 @@ class EcoLiveBridge{
    else this.capture(e.track);
   }};
   // Play confirma la conexión antes de habilitar la captura; beginOpening habilita después.
-  if(warm){
+  if(draft)this.inputSlot=draft.slot;
+  else if(warm){
    // Negotiate audio without obtaining a device or sending a placeholder track.
    this.inputSlot=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
   }else if(scripted){const stream=this.makeSilentInput();for(const t of stream.getAudioTracks()){t.enabled=true;pc.addTrack(t,stream);}}else{for(const t of this.mic.getAudioTracks()){t.enabled=false;pc.addTrack(t,this.mic);}}
-  const start=performance.now();await pc.setLocalDescription(await pc.createOffer());
-  if(pc.iceGatheringState!=='complete')await deadline(new Promise(resolve=>{const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);resolve();}};pc.addEventListener('icegatheringstatechange',f);}),10000,'No se completó la conexión de red (ICE)');
+  const start=performance.now();
+  if(draft){if(!await draft.offer)throw Error('No se pudo preparar la conexión local')}
+  else await this.localOffer(pc);
+  if(!valid())throw Error('Intervención cancelada');
+  await this.waitIce(pc);
   if(!valid())throw Error('Intervención cancelada');
   const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='unieco'&&!this.briefReady?{eventText:options.eventText,knowledgeText:options.knowledgeText}:this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
   if(!valid())throw Error('Intervención cancelada');
@@ -187,6 +217,7 @@ class EcoLiveBridge{
   if(this.mode==='unieco'){
    if(this.uniStopTask)return this.uniStopTask;
    this.closed=true;this.abort.abort();this.silenceOutput();
+   this.draft?.pc.close();this.draft=null;
    this.uniStopTask=(async()=>{
     try{
      const local=this.stopVoice({localOnly:true});

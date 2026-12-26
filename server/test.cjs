@@ -286,3 +286,19 @@ test('Errores sin repetir solicitudes ni dar por completada una respuesta silenc
  assert.ok(wire.every(m=>m.type==='session.instructions.append'&&m.delegation_id===null));
  assert.doesNotMatch(JSON.stringify([wire,trace]),/privado|response.create|session.thinking.append/);
 });
+test('UniECO: estados por delegación, sin exponer contenido ni revivir un turno cortado',()=>{
+ const log=[],phases=[];let ms=0;
+ const h=require('./delegation.cjs')({send(){}},(code,t)=>log.push([code,t]),()=>ms,p=>phases.push(p));
+ const begin=id=>h({type:'session.delegation.created',delegation:{target:'responses',id,response_id:'r'+id}});
+ const send=(id,type,r='r'+id)=>h({type:'response.event',delegation_id:id,event:{type,delta:'un dato privado',response:{id:r}}});
+ for(const [id,first,total] of [['a',2519,4516],['b',1933,2949]]){
+  const start=ms;begin(id);begin(id);
+  send(id,'response.completed','other');
+  ms=start+first;send(id,'response.output_text.delta');send(id,'response.output_text.delta');
+  ms=start+total;send(id,'response.completed');begin(id);
+  assert.deepEqual(log.slice(-3),[['responses_requested',0],['responses_first_text',first],['responses_completed_with_text',total]]);
+ }
+ begin('c');h.invalidate();begin('d');send('c','response.completed');begin('c');send('d','response.cancelled');
+ begin('e');send('e','response.failed');begin('f');h({type:'error',error:{code:'responses_validation_failed'}});
+ assert.deepEqual(phases,[['pending','text','complete'],['pending','text','complete'],['pending'],['pending','cancelled'],['pending','failed'],['pending','failed']].flatMap((list,i)=>list.map(state=>({turn:i+1,state}))));
+});

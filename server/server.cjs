@@ -62,7 +62,7 @@ function health(origin){return {ok:true,version:VERSION,model:MODEL,avatar:'LITE
 async function attachDirect(item,handle,token){
  const route=new WebSocket('wss://api.openai.com/v1/live/sessions/'+encodeURIComponent(item.id)+'/attach',{headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},handshakeTimeout:4500,perMessageDeflate:false,maxPayload:2*1024*1024});
  item.sideband=route;let ready=false,settled=false;
- const handleDelegation=item.mode==='unieco'?require('./delegation.cjs')(route):null;
+ const handleDelegation=item.mode==='unieco'?require('./delegation.cjs')(route,undefined,Date.now,data=>emit('uni_turn',data)):null;
  if(handleDelegation)item.resetDelegation=handleDelegation.invalidate;
  const emit=(type,data={})=>{if(type==='audio_first_pcm')console.info('[Audio] primer PCM audible de OpenAI');if(type==='audio_stats')console.info('[Audio] frames='+data.frames+' huecos_ms='+data.missingMs+' intervalo_max_ms='+data.maxGapMs+' cierres='+data.ends);if(item.ws?.readyState===WebSocket.OPEN)item.ws.send(JSON.stringify({type,voiceToken:token,...data}));};
  return new Promise(resolve=>{

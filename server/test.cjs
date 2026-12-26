@@ -255,3 +255,22 @@ test('Una sola solicitud de retoma por corte, correlación, ambas rutas y sin te
   }
  }
 });
+test('UniECO distingue saludo al anfitrión, grupo, pase y límites de la respuesta',()=>{
+ const brief=require('./unieco.cjs')('Presentación','Guionista prepara guiones.');
+ for(const term of ['Buenas noches','saluda al grupo una vez','nombres de pila y cargos claramente oídos','sin inventar','Espera una invitación inequívoca','careces de herramientas','Guionista prepara guiones.','Si falta el dato','enlaza enseguida'])assert.ok(brief.includes(term),term);
+});
+test('UniECO ante relleno solicita resolver antes de reanudar, solo una vez por corte',async()=>{
+ const take=require('./turn.cjs'),wire=[];
+ const item={mode:'unieco',voiceToken:'a',audioRoute:'direct',avatar:{interruptConfirmed:async()=>true,setVoiceToken(){}},sideband:{readyState:1,send:m=>wire.push(JSON.parse(m))}};
+ for(const continueTalk of [true,true,false]){
+  await take(item,'a',()=>{});
+  const msg={ticket:item.ticket,voiceToken:'a',repair:true,continueTalk,content:'texto ajeno'};
+  const n=wire.length;
+  for(let i=0;i<2;i++)take.resume(item,msg,()=>{});
+  assert.equal(wire.length,n+1);
+  const {type,content}=wire.at(-1);
+  assert.equal(type,'session.instructions.append');
+  assert.match(content,/resuélvela ahora/);assert.doesNotMatch(content,/texto ajeno/);
+  assert.equal(content.includes('idea pendiente'),continueTalk);
+ }
+});

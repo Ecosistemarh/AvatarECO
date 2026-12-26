@@ -464,7 +464,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     const check=checking=previousEvent(value);
     controls();
     check.then(known=>{
-     if(check!==checking||!known||dirty[0]||texts[0]!==value||run||localStorage.getItem(key(0))!==value)return;
+     if(check!==checking||!known||dirty[0]||texts[0]!==value||localStorage.getItem(key(0))!==value)return;
      texts[0]=neutralEvent;status[0]='Saludo neutral · original conservado';
      if(!tab)q('Text').value=neutralEvent;
     }).catch(()=>{status[0]='Revisa el saludo guardado'}).finally(()=>{
@@ -492,7 +492,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  }
  function choose(i){
   restore(i);
-  tab=i;indicator();q('Text').placeholder=i?'Agrega los temas, las fuentes y los datos que Sofía puede consultar…':'Describe cómo quieres que Sofía participe en el encuentro…';q('Text').value=texts[i];q('Label').textContent=i?'Temas, fuentes, hechos confirmados y pendientes. Solo información, sin órdenes.':'Define el papel, el saludo, la audiencia, la señal, la duración y el estilo.';
+  tab=i;indicator();q('Text').placeholder=i?'En blanco se usa la base institucional de UniECO. Si escribes aquí, tu texto la sustituye en este navegador, también en Celular.':'Describe cómo quieres que Sofía participe en el encuentro…';q('Text').value=texts[i];q('Label').textContent=i?'Temas, fuentes, hechos confirmados y pendientes. Solo información, sin órdenes.':'Define el papel, el saludo, la audiencia, la señal, la duración y el estilo.';
   ['Event','Facts'].forEach((x,j)=>{q(x).classList.toggle('primary',j===i);q(x).setAttribute('aria-pressed',String(i===j));});
  }
  function controls(){
@@ -589,8 +589,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  function paintTurn(s){
   if(!s.ready||s!==run)return;
   note(s.paused?'En pausa · sesión abierta':s.playing&&!s.video.muted?'Sofía está hablando':
-   s.mobile&&!s.link?'Comprobando micrófono…':s.task?'Preparando respuesta':s.muted?'Micrófono silenciado':
-   s.noReference?'Te escucho · referencia detallada no disponible':s.mobile&&!s.received?'Micrófono activo':'Te escucho');
+   !s.link&&!s.muted?'Comprobando micrófono…':s.task?'Preparando respuesta':s.muted?'Micrófono silenciado':
+   s.noReference?'Te escucho · referencia detallada no disponible':!s.received?'Micrófono activo':'Te escucho');
  }
  function turnState(s,{turn,state}){
   if(!Number.isSafeInteger(turn)||turn<1)return;
@@ -616,7 +616,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  }
  async function end(s,reason){
   if(!s||s!==run)return;
-  if(s.mobile){clearInterval(s.sampler);delete window.uniTiming}run=null;closing=true;controls();
+  clearInterval(s.sampler);if(s.mobile)delete window.uniTiming;run=null;closing=true;controls();
   s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
@@ -662,7 +662,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    return {packets,energy};
   }
   async function sample(){
-   if(s!==run||busy)return;
+   if(s!==run||busy||s.muted||s.paused)return;
    busy=true;
    try{
     let point;
@@ -683,6 +683,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   while(run===s&&!s.link){await sample();if(!s.link)await new Promise(r=>setTimeout(r,80))}
   if(run!==s)return;
   s.sampler=setInterval(()=>{
+   if(s.paused||s.muted)return;
    if(!available()||performance.now()-goodAt>3000)view(false);
    void sample();
   },500);
@@ -708,9 +709,9 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  async function startUni(tapped=false){
   const preset=mobile;
   if(run||closing||(preset&&document.hidden))return;
-  if(!preset&&texts.some(t=>!t.trim()))return note('Completa ambas pestañas.');
-  if(!preset&&texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
-  if(!preset&&JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
+
+  if(texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
+  if(JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
   if(!mobile&&!ensureProjection())return note('Abre la proyección primero.');
   prepareAudioFromGesture();
   const s=run={zero:performance.now(),metrics:[],mobile,win:mobile?null:popup,video:mobile?q("Video"):projectionVideo,muted:false,paused:false};
@@ -763,7 +764,12 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     }else return;
     paintTurn(s);
    },onError:fail});
-   await bridge.prepare(preset?{mode:'unieco',mobilePreset:true}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   // La pantalla solo cambia la captura y la salida. Una sola ficha por sesión.
+   if(checking)await checking.catch(()=>false);
+   if(run!==s)return;
+   const eventText=texts[0].trim()?texts[0]:neutralEvent;
+   const source=texts[1].trim()?{knowledgeText:texts[1]}:{mobilePreset:true};
+   await bridge.prepare({mode:'unieco',eventText,...source});if(run!==s)return;
    const started=performance.now();
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);
@@ -796,8 +802,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     note('Conectando voz…');
    }else{projectionStandby.hidden=true;await s.video.play()}
    if(run!==s)return;
-   if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
-   if(preset){
+   if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText,knowledgeText:texts[1]});if(run!==s)return;
+   {
     s.inputLive=true;mark(s,'enabled');s.stream.getAudioTracks().forEach(t=>t.enabled=true);
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;

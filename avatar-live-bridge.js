@@ -56,9 +56,17 @@ class EcoLiveBridge{
      }
      if(['avatar_speak_start','avatar_speak_end','avatar_interrupted','floor_ready'].includes(m.type))return;
     }
+    if(m.type==='uni_turn'){
+     if(this.mode==='unieco'&&this.voiceToken&&m.voiceToken===this.voiceToken)this.emit('turn',{turn:m.turn,state:m.state});
+     return;
+    }
     if(m.type==='avatar_speak_start'){this.speaking=true;this.playingId=m.utterance;this.emit('speakStart',m);}
     if(m.type==='avatar_speak_end'){if(this.playingId&&m.utterance&&m.utterance!==this.playingId)return;this.speaking=false;this.audioPending=false;this.emit('speakEnd',m);}
-    if(m.type==='avatar_interrupted'){this.emit('interrupted',m);}
+    if(m.type==='avatar_interrupted'){
+     // Floor ACKs are handled above. A late, uncorrelated clear cannot end a newer utterance.
+     if(this.mode==='unieco'&&this.speaking&&this.playingId)return;
+     this.emit('interrupted',m);
+    }
     if(m.type==='audio_first_pcm')this.emit('firstPCM',{});
     if(m.type==='audio_stats')this.emit('audioStats',m);
     if(m.type==='avatar_stage')this.emit('stage',m);

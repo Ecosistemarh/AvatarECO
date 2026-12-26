@@ -549,14 +549,37 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(!s||s!==run||!s.ready||s.paused||s.muted||s.cutting||(!manual&&!s.bridge.speaking))return;
   clearTimeout(s.wordTimer);
   s.fragment='';s.cutting=true;s.video.muted=true;
-  note('Te escucho · continúa con tu pregunta');
+  s.playing=false;s.task=null;paintTurn(s);
   if(!s.bridge.takeFloor())return end(s,'Canal de voz no disponible. Verifica el cierre.');
  }
  q('Floor').onclick=()=>takeFloor(run,true);
+ function paintTurn(s){
+  if(!s.ready||s!==run)return;
+  note(s.paused?'En pausa · sesión abierta':s.playing&&!s.video.muted?'Sofía está hablando':
+   s.task?'Preparando respuesta':s.muted?'Micrófono silenciado':
+   s.noReference?'Te escucho · referencia detallada no disponible':'Te escucho');
+ }
+ function turnState(s,{turn,state}){
+  if(!Number.isSafeInteger(turn)||turn<1)return;
+  if(state==='pending'){
+   if(turn<=(s.latestTurn||0))return;
+   s.latestTurn=turn;s.task={turn};
+  }else{
+   const task=s.task;
+   if(!task||turn!==task.turn||task.complete)return;
+   if(state==='text')task.text=true;
+   else if(state==='complete'){
+    // Completion is not playback. A result can stream before completion.
+    if(!task.text||task.played||s.playing)s.task=null;
+    else task.complete=true;
+   }else if(state==='failed'||state==='cancelled')s.task=null;
+  }
+  paintTurn(s);
+ }
  function sync(){
 
   run.bridge.mute(run.paused||run.muted);run.video.muted=run.paused||!!run.cutting||!!run.awaitSpeech;
-  note(run.paused?'En pausa · sesión abierta':run.muted?'Micrófono silenciado':run.noReference?'Escuchando · sin referencia detallada':'Escuchando · habla cuando quieras');controls();
+  paintTurn(run);controls();
  }
  async function end(s,reason){
   if(!s||s!==run)return;
@@ -655,15 +678,21 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:(type,data)=>{
     if(type==='voiceError')return fail();
     if(s!==run)return;
-    if(type==='referenceUnavailable'){s.noReference=true;note('Referencia detallada no disponible.');return}
-    if(!s.ready)return;
-    if(type==='floorReady'){s.cutting=false;s.awaitSpeech=true;return}
-    if(type==='speakStart'&&s.awaitSpeech){s.awaitSpeech=false;s.video.muted=!!s.paused}
-    if(s.paused)return;
-    if(type==='transcript')return hear(s,data);
-    if(type==='speakEnd'||type==='interrupted'){clearTimeout(s.wordTimer);s.fragment=''}
-    if(type==='speakStart'){s.fragment='';note('Sofía está hablando')}
-    if(type==='speakEnd'||type==='interrupted')note(s.muted?'Micrófono silenciado':s.noReference?'Escuchando · sin referencia detallada':'Escuchando · habla cuando quieras');
+    if(type==='referenceUnavailable'){s.noReference=true;s.task=null;paintTurn(s);return}
+    if(type==='turn')return turnState(s,data);
+    if(type==='floorReady'){s.cutting=false;s.awaitSpeech=true;paintTurn(s);return}
+    if(type==='speakStart'){
+     if(s.awaitSpeech){s.awaitSpeech=false;s.video.muted=!!s.paused}
+     s.playing=true;s.fragment='';
+     if(s.task?.complete)s.task=null;
+     else if(s.task?.text)s.task.played=true;
+    }else if(type==='speakEnd'||type==='interrupted'){
+     clearTimeout(s.wordTimer);s.fragment='';s.playing=false;
+    }else if(type==='transcript'){
+     if(data.role==='user'&&s.task?.complete){s.task=null;paintTurn(s)}
+     return hear(s,data);
+    }else return;
+    paintTurn(s);
    },onError:fail});
    await bridge.prepare(preset?{mode:'unieco',mobilePreset:true}:{mode:'unieco',eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    const started=performance.now();

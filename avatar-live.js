@@ -472,8 +472,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(mobile){
    const mic=q('Start');
    mic.disabled=closing||!!run?.touched;
-   mic.dataset.voice=run?.ready?'live':run?.touched?'connecting':'off';
-   mic.setAttribute('aria-label',run?.ready?'Micrófono activo':run?.touched?'Conectando micrófono':'Activar micrófono');
+   mic.dataset.voice=run?.ready&&run.link?'live':run?.touched?'connecting':'off';
+   mic.setAttribute('aria-label',run?.ready&&run.link?'Micrófono activo':run?.touched?'Conectando micrófono':'Activar micrófono');
   }
   q('Back').disabled=closing;q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;q('Floor').disabled=!run?.ready||run.paused||run.muted;
   q('Pause').textContent=run?.paused?'Reanudar':'Pausar';
@@ -556,8 +556,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  function paintTurn(s){
   if(!s.ready||s!==run)return;
   note(s.paused?'En pausa · sesión abierta':s.playing&&!s.video.muted?'Sofía está hablando':
-   s.task?'Preparando respuesta':s.muted?'Micrófono silenciado':
-   s.noReference?'Te escucho · referencia detallada no disponible':'Te escucho');
+   s.mobile&&!s.link?'Comprobando micrófono…':s.task?'Preparando respuesta':s.muted?'Micrófono silenciado':
+   s.noReference?'Te escucho · referencia detallada no disponible':s.mobile&&!s.received?'Micrófono activo':'Te escucho');
  }
  function turnState(s,{turn,state}){
   if(!Number.isSafeInteger(turn)||turn<1)return;
@@ -583,7 +583,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  }
  async function end(s,reason){
   if(!s||s!==run)return;
-  run=null;closing=true;controls();
+  if(s.mobile){clearInterval(s.sampler);delete window.uniTiming}run=null;closing=true;controls();
   s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
@@ -601,39 +601,68 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   void end(run,'Sesión cerrada.');
   try{if(popup&&!popup.closed)popup.close()}catch{}
  });
+ // Bounded numeric diagnostics for a local test. No audio, text or identifiers.
+ function mark(s,kind,extra={}){
+  if(!s.mobile||s!==run)return;
+  if(s.metrics.length>=600)s.metrics.shift();
+  s.metrics.push({ms:Math.round(performance.now()-s.zero),kind,...extra});
+ }
  async function verifyUplink(s){
   const track=s.stream.getAudioTracks()[0],pc=s.bridge.pc;
-  // Comprobar el transporte sin exigir que el público hable para ver a Sofía.
-  const baseline=async()=>{
-   const sender=pc.getSenders?.().find(x=>x.track===track);
-   const packets=report=>{
-    let total=0;
-    report?.forEach(r=>{if(r.type==='outbound-rtp'&&(r.kind||r.mediaType||'audio')==='audio')total+=r.packetsSent||0});
-    return total;
-   };
-   // Safari puede ofrecer estadísticas solo por emisor. Esta conexión solo envía audio.
-   let count=0;
-   try{count=packets(await pc.getStats())}catch{}
-   if(!count&&sender?.getStats)try{count=packets(await sender.getStats())}catch{}
-   return count;
+  const sender=pc.getSenders?.().find(x=>x.track===track);
+  let last,goodAt=0,busy=false;
+  const view=ok=>{
+   if(s!==run||s.link===ok)return;
+   s.link=ok;mark(s,ok?'transport':'interrupted');controls();paintTurn(s);
   };
-  const first=await baseline();
-  while(run===s){
-   if(track.readyState==='ended')throw Error('Micrófono desconectado');
-   if(track.enabled&&!track.muted&&(!pc.connectionState||pc.connectionState==='connected')&&
-      await baseline()>first)return;
-   await new Promise(resolve=>setTimeout(resolve,80));
+  const available=()=>track.enabled&&!track.muted&&track.readyState!=='ended'&&
+   (!pc.connectionState||pc.connectionState==='connected')&&pc===s.bridge.pc;
+  track.onmute=()=>{last=null;view(false)};
+  track.onunmute=()=>{last=null;void sample()};
+  function parse(report){
+   let packets=null,energy=null;
+   report?.forEach(r=>{
+    if((r.kind||r.mediaType||'audio')!=='audio')return;
+    if(r.type==='outbound-rtp'&&Number.isFinite(r.packetsSent))packets=r.packetsSent;
+    if(r.type==='media-source'&&Number.isFinite(r.totalAudioEnergy))energy=r.totalAudioEnergy;
+   });
+   return {packets,energy};
   }
+  async function sample(){
+   if(s!==run||busy)return;
+   busy=true;
+   try{
+    let point;
+    try{point=parse(await pc.getStats())}catch{}
+    if(point?.packets==null&&sender?.getStats)try{point=parse(await sender.getStats())}catch{}
+    if(s!==run)return;
+    if(!available()){last=null;view(false);return}
+    if(point?.packets==null)return;
+    if(last){
+     const sent=point.packets-last.packets;
+     const energy=point.energy==null||last.energy==null?null:point.energy>last.energy;
+     mark(s,'rtp',{sent,energy});
+     if(sent>0){goodAt=performance.now();view(true)}
+    }
+    last=point;
+   }finally{busy=false}
+  }
+  while(run===s&&!s.link){await sample();if(!s.link)await new Promise(r=>setTimeout(r,80))}
+  if(run!==s)return;
+  s.sampler=setInterval(()=>{
+   if(!available()||performance.now()-goodAt>3000)view(false);
+   void sample();
+  },500);
  }
  function openVoice(s){
   if(!s||s!==run||s.touched||document.hidden)return;
-  s.touched=true;controls();note('Conectando micrófono…');
+  mark(s,'gesture');s.touched=true;controls();note('Conectando micrófono…');
   prepareAudioFromGesture();
   try{
    const ctx=gestureAudioContext;
    const input=s.askMic().then(stream=>{
     if(run!==s){stream.getTracks().forEach(t=>t.stop());throw Error('Cancelado')}
-    s.stream=stream;
+    mark(s,'permission');s.stream=stream;
     stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
    });
    if(s.attached)s.video.muted=false;
@@ -651,7 +680,8 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
   if(!preset&&JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
   if(!mobile&&!ensureProjection())return note('Abre la proyección primero.');
   prepareAudioFromGesture();
-  const s=run={mobile,win:mobile?null:popup,video:mobile?q("Video"):projectionVideo,muted:false,paused:false};
+  const s=run={zero:performance.now(),metrics:[],mobile,win:mobile?null:popup,video:mobile?q("Video"):projectionVideo,muted:false,paused:false};
+  if(mobile)window.uniTiming=()=>run===s?s.metrics.map(x=>({...x})):[];
   if(!mobile){
   s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
   s.win.document.getElementById('fs').hidden=true;}
@@ -678,6 +708,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    const bridge=s.bridge=new window.EcoLiveBridge({base:LIVE_BACKEND,context:'',mic:stream,audioContext:gestureAudioContext,onEvent:(type,data)=>{
     if(type==='voiceError')return fail();
     if(s!==run)return;
+    if(type==='transcript'&&data.role==='user'&&s.inputLive&&data.delta?.trim()){
+     mark(s,'input-fragment',{start:data.start,end:data.end});
+     if(!s.received){s.received=true;paintTurn(s)}
+    }
+    if(['firstPCM','speakStart','speakEnd','floorReady','connected'].includes(type))mark(s,type);
+    if(type==='turn')mark(s,data.state,{turn:data.turn});
     if(type==='referenceUnavailable'){s.noReference=true;s.task=null;paintTurn(s);return}
     if(type==='turn')return turnState(s,data);
     if(type==='floorReady'){s.cutting=false;s.awaitSpeech=true;paintTurn(s);return}
@@ -701,6 +737,13 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
    await bridge.attach(s.video);if(run!==s)return;
    s.video.hidden=false;s.video.muted=preset;
    if(preset){
+    mark(s,'avatar');
+    const warm=typeof RTCPeerConnection.prototype.addTransceiver==='function'&&
+     typeof RTCRtpSender!=='undefined'&&typeof RTCRtpSender.prototype.replaceTrack==='function';
+    if(warm){
+     s.preflight=bridge.begin('','',false,{preconnect:true});
+     s.preflight.catch(()=>{if(s===run)void fail()});
+    }
     s.attached=true;
     const early=s.touched;
     if(!early){
@@ -713,13 +756,16 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
     if(run!==s)return;
     if(early){s.video.muted=false;await bounded(s.video.play(),5000,'Audio bloqueado')}
     if(gestureAudioContext?.state!=='running')throw Error('Audio bloqueado');
-    bridge.mic=s.stream;bridge.ctx=gestureAudioContext;
+    if(s.preflight){
+     await s.preflight;if(run!==s)return;
+     await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
+    }else{bridge.mic=s.stream;bridge.ctx=gestureAudioContext}
     note('Conectando voz…');
    }else{projectionStandby.hidden=true;await s.video.play()}
    if(run!==s)return;
-   await bridge.begin('','',false,preset?{}:{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
+   if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText:texts[0],knowledgeText:texts[1]});if(run!==s)return;
    if(preset){
-    s.stream.getAudioTracks().forEach(t=>t.enabled=true);
+    s.inputLive=true;mark(s,'enabled');s.stream.getAudioTracks().forEach(t=>t.enabled=true);
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;
 

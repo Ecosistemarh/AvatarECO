@@ -101,8 +101,11 @@ class EcoLiveBridge{
  releaseSilentInput(){const s=this.silentInput;this.silentInput=null;if(!s)return;try{s.source.stop();s.source.disconnect();}catch{}for(const t of s.dest.stream.getTracks())t.stop();}
  async begin(opening,context,scripted=false,options={}){
   if(this.closed||!this.ready||this.pc)throw Error('Sesión no preparada o ya iniciada');
-  if(!this.ctx)throw Error('El navegador no admite AudioContext');
-  await this.ctx.resume();if(this.ctx.state!=='running')throw Error('Activa el sonido del navegador');
+  const warm=this.mode==='unieco'&&options.preconnect===true;
+  if(!warm){
+   if(!this.ctx)throw Error('El navegador no admite AudioContext');
+   await this.ctx.resume();if(this.ctx.state!=='running')throw Error('Activa el sonido del navegador');
+  }
   if(this.closed)throw Error('Sesión cerrada');
   const epoch=++this.voiceEpoch, token=this.voiceToken=crypto.randomUUID();this.voiceAbort=new AbortController();this.audioRoute='pending';this.speaking=false;this.audioPending=false;this.suppressed=false;this.lastUser=0;
   const valid=()=>!this.closed&&this.voiceEpoch===epoch;
@@ -118,18 +121,34 @@ class EcoLiveBridge{
   }catch(e){if(valid())this.emit('voiceError',{reason:e.message});}};
   ch.onclose=()=>{if(valid())this.emit('voiceError',{reason:'Canal GPT-Live cerrado'});};
   pc.onconnectionstatechange=()=>{if(valid()&&['failed','closed'].includes(pc.connectionState))this.emit('voiceError',{reason:'WebRTC GPT-Live desconectado'});};
-  pc.ontrack=e=>{if(valid()&&e.track.kind==='audio'&&this.audioRoute==='browser')this.capture(e.track);};
+  pc.ontrack=e=>{if(valid()&&e.track.kind==='audio'&&this.audioRoute==='browser'){
+   if(warm&&!this.mic)this.pendingOutput=e.track;
+   else this.capture(e.track);
+  }};
   // Play confirma la conexión antes de habilitar la captura; beginOpening habilita después.
-  if(scripted){const stream=this.makeSilentInput();for(const t of stream.getAudioTracks()){t.enabled=true;pc.addTrack(t,stream);}}else{for(const t of this.mic.getAudioTracks()){t.enabled=false;pc.addTrack(t,this.mic);}}
+  if(warm){
+   // Negotiate audio without obtaining a device or sending a placeholder track.
+   this.inputSlot=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
+  }else if(scripted){const stream=this.makeSilentInput();for(const t of stream.getAudioTracks()){t.enabled=true;pc.addTrack(t,stream);}}else{for(const t of this.mic.getAudioTracks()){t.enabled=false;pc.addTrack(t,this.mic);}}
   const start=performance.now();await pc.setLocalDescription(await pc.createOffer());
   if(pc.iceGatheringState!=='complete')await deadline(new Promise(resolve=>{const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);resolve();}};pc.addEventListener('icegatheringstatechange',f);}),10000,'No se completó la conexión de red (ICE)');
   if(!valid())throw Error('Intervención cancelada');
   const d=await post(this.base,'/api/live/start',{handle:this.handle,voiceToken:token,sdp:pc.localDescription.sdp,instructions:context||this.context,opening,scripted,...(this.mode==='unieco'&&!this.briefReady?{eventText:options.eventText,knowledgeText:options.knowledgeText}:this.mode==='santa'?{demoData:options.demoData}:{} )},this.voiceAbort.signal);
   if(!valid())throw Error('Intervención cancelada');
-  this.audioRoute=d.audioRoute||'browser';if(this.audioRoute==='browser')await this.ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
+  this.audioRoute=d.audioRoute||'browser';if(!warm&&this.audioRoute==='browser')await this.ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
   await pc.setRemoteDescription({type:'answer',sdp:d.sdp});
   await deadline((async()=>{while(valid()&&!started)await sleep(50);if(!valid())throw Error('Intervención cancelada');})(),18000,'GPT-Live no confirmó el inicio');
   this.emit('connected',{ms:performance.now()-start,negotiationMs:d.negotiationMs,audioRoute:this.audioRoute,expiresAt:d.expiresAt,remainingMs:d.remainingMs});
+ }
+ async attachInput(stream,ctx){
+  const pc=this.pc,slot=this.inputSlot;
+  if(!pc||!slot||this.closed||slot.track)throw Error('Canal no disponible');
+  this.ctx=ctx;
+  if(this.audioRoute==='browser')await ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
+  if(this.closed||this.pc!==pc)throw Error('Cancelado');
+  this.mic=stream;
+  if(this.pendingOutput){this.capture(this.pendingOutput);this.pendingOutput=null}
+  await slot.replaceTrack(stream.getAudioTracks()[0]);
  }
  capture(track){
   const source=this.source=this.ctx.createMediaStreamSource(new MediaStream([track]));

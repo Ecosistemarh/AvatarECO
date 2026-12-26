@@ -417,6 +417,11 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  #uniPanel #uSignal[data-voice="live"],#uniPanel.handset #uStart[data-voice="live"]{background:#08734d}
  #uniPanel.handset #uStart[data-voice="live"] .slash{display:none}
  #uniPanel.handset #uVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#10151e}
+ #uniPanel.handset #uStage{container-type:size}
+ #uniPanel.handset #uStage video{object-position:center top}
+ @container (max-aspect-ratio: 1/1){
+  #uniPanel.handset #uStage video{object-fit:cover!important}
+ }
  #uniPanel.handset #uStage strong{font-size:clamp(22px,5vw,38px)}
  #uniPanel.handset #uStage p{color:#dce2ed;margin:8px auto}
  #uniPanel.handset .uControls{display:flex;width:auto}
@@ -519,6 +524,45 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    setTimeout(()=>{if(run===s){v.hidden=true;v.pause()}},260);
   }
  }
+ // En móvil, la espera local no interviene en el audio ni abre otra conexión.
+ let phoneClip;
+ function phoneWaiting(){
+  if(!mobile||document.hidden)return;
+  if(!phoneClip){
+   phoneClip=clip(q('Stage'));
+   phoneClip.setAttribute('aria-hidden','true');
+   return;
+  }
+  phoneClip.hidden=false;phoneClip.style.opacity='1';
+  if(phoneClip.paused&&phoneClip.hasAttribute('src'))phoneClip.play().catch(()=>{});
+ }
+ function phoneImage(s){
+  const v=s.video;
+  return new Promise(resolve=>{
+   let id,timer;
+   const finish=()=>{
+    clearTimeout(timer);
+    if(id!=null)v.cancelVideoFrameCallback?.(id);
+    s.cancelFrame=null;resolve();
+   };
+   s.cancelFrame=finish;
+   const check=()=>{
+    if(s!==run)return finish();
+    if(v.videoWidth&&v.readyState>=2&&!v.paused&&
+       v.srcObject?.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted))return finish();
+    timer=setTimeout(check,50);
+   };
+   if(v.requestVideoFrameCallback)id=v.requestVideoFrameCallback(check);
+   else check();
+  });
+ }
+ function phoneLive(s){
+  if(run!==s||document.hidden||!phoneClip)return;
+  s.shown=true;
+  const v=phoneClip;
+  v.style.opacity='0';
+  setTimeout(()=>{if(run===s){v.hidden=true;v.pause()}},260);
+ }
  function device(on){
   if(on)clearClips();
   mobile=on;panel.classList.toggle('handset',on);
@@ -528,7 +572,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   note(on?'Listo para iniciar':'Revisa Evento y Conocimiento antes de iniciar.');
   controls();
   waitingVisible=on&&document.hidden;
-  if(on&&!waitingVisible)void startUni();
+  if(!on&&phoneClip){phoneClip.pause();phoneClip.remove();phoneClip=null}
+  if(on&&!waitingVisible){phoneWaiting();void startUni()}
   if(!on)waiting();
  }
  // Retirar únicamente la credencial obsoleta de este perfil.
@@ -713,6 +758,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  async function end(s,reason){
   if(!s||s!==run)return;
   clearInterval(s.sampler);if(s.mobile)delete window.uniTiming;run=null;closing=true;controls();
+  if(s.mobile){s.cancelFrame?.();phoneWaiting()}
   s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
@@ -896,6 +942,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
      s.preflight=bridge.begin('','',false,{preconnect:true});
      s.preflight.catch(()=>{if(s===run)void fail()});
     }
+    s.image=phoneImage(s);
+    if(s.preflight)Promise.all([s.image,s.preflight]).then(()=>phoneLive(s),()=>{});
     s.attached=true;
     const early=s.touched;
     if(!early){
@@ -912,11 +960,14 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
      await s.preflight;if(run!==s)return;
      await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
     }else{bridge.mic=s.stream;bridge.ctx=gestureAudioContext}
+    await bounded(s.image,8000,'Sin imagen');
+    if(run!==s)return;
     note('Conectando voz…');
    }else{projectionStandby.hidden=true;await firstImage(s)}
    if(run!==s)return;
    if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText,knowledgeText:texts[1]});if(run!==s)return;
    {
+    if(s.mobile&&!s.shown)phoneLive(s);
     s.inputLive=true;mark(s,'enabled');s.stream.getAudioTracks().forEach(t=>t.enabled=true);
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;
@@ -930,6 +981,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono y vuelve a iniciar.':e.briefRejected?e.message:s.mobile?(e.message==='Sin inicio'?'Sesión cerrada. Toca el micrófono para comenzar.':e.message==='Sin salida de micrófono'?'No se confirmó el envío de audio. Toca el micrófono para reintentar.':'No se inició. Revisa el audio y la conexión.'):'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
  };
  document.addEventListener('visibilitychange',()=>{
+  if(mobile&&document.hidden)phoneClip?.pause();
+  if(mobile&&!document.hidden&&!run?.shown)phoneWaiting();
   if(!document.hidden&&waitingVisible&&mobile){waitingVisible=false;void startUni()}
   if(document.hidden&&run?.mobile)void end(run,'Diálogo cerrado al salir de la pantalla.');
  });

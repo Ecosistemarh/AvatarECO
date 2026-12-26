@@ -37,8 +37,8 @@ const approved={
  "157": "aa561df38098fe510822f69244a410061e0fd6c17d1cc2c2dbbaf120a2a88407"
 };
 const selections={
- production:[[117,0],[121,0,3],[119,4],[125,0],[127,1,2],[129,1]],
- studio:[[127,1,2],[129,0,1]], volume:[[139,4,5,6],[141,4]],
+ production:[[113,1],[121,3],[119,4],[127,1,2],[129,1]],
+ studio:[[113,1],[127,1,2],[129,0,1]], volume:[[139,4,5,6],[141,4]],
  practice:[[39,3,4,5],[41,4,5]], mentoring:[[37,0,5],[39,3,4,5,7]],
  permanent:[[45,0,1,2,3],[49,1]], certification:[[61,0,1,3],[67,0,1,2,3,4],[71,0,1,2]],
  induction:[[13,1,2,3],[19,0,2]], format:[[31,0,1,2,3,5,6]],
@@ -51,6 +51,8 @@ function reference(knowledge){
  const cards={};
  for(const [key,parts] of Object.entries(selections)){
   const sentences=parts.flatMap(([line,...idx])=>idx.map(i=>rows.get(approved[line])?.[i]));
+  if(key==='production')sentences.unshift('Guionista UniECO y Estudio de Producción ECO son aplicaciones propias desarrolladas para el ecosistema. RH valida los materiales y el contenido final. HeyGen es un servicio externo para generar el video del avatar.');
+  if(key==='studio')sentences.unshift('Estudio de Producción ECO es una aplicación propia que ensambla los videos institucionales. Integra diapositivas con el video del avatar generado por HeyGen, un servicio externo.');
   if(sentences.every(Boolean)&&countTokens(sentences.join(' '))<=400)cards[key]=sentences.join(' ');
  }
  return cards;

@@ -1,0 +1,116 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Sofía · Captura de espera</title>
+<style>body{font:17px/1.5 system-ui;background:#102133;color:white;display:grid;place-items:center;min-height:95svh;margin:0}main{width:min(86vw,460px)}h1{line-height:1.1;font-size:clamp(32px,6vw,48px)}small,a{color:#a5e6d7}button{font:inherit;background:#fff;color:#102133;border:0;padding:14px 25px;border-radius:14px;font-weight:bold;cursor:pointer}button:disabled{display:none}p{min-height:3em}a{font-weight:600}</style>
+<main><small>AVATAR ECO　/　PRUEBA DE VIDEO</small><h1>Sofía en espera</h1><p role="status">Una toma silenciosa de 66 segundos. Utiliza créditos de LiveAvatar. Sin cámara ni micrófono.</p><button disabled>Grabar a Sofía</button><a hidden>Guardar</a></main>
+<script>
+const start=document.querySelector('button');
+if(location.href==='https://ecosistemarh.github.io/AvatarECO/toma-sofia.html'&&window.top===window.self){
+ start.disabled=false;
+ start.addEventListener('click',()=>{((async()=>{
+ 'use strict';
+ if(location.href!=='https://ecosistemarh.github.io/AvatarECO/toma-sofia.html'||window.capturaUnica||document.hidden)throw Error('Entrada no válida');
+ window.capturaUnica=true;
+ const msg=document.querySelector('p'),btn=document.querySelector('button');
+ const show=t=>msg.textContent=t;
+ btn.disabled=true;show('Comprobando disponibilidad…');
+ const base='https://avatereco-live.onrender.com';
+ const chunks=[],timers=[];
+ let handle,room,ws,track,rec,finish,closing,stopped,limit,started,done=false;
+ const later=(f,n)=>timers.push(setTimeout(f,n));
+ const health=async()=>{const r=await fetch(base+'/health',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(40000)});return r.ok?(await r.json()).activeSessions:null};
+ const post=async(action,body)=>{
+  if(!['prepare','stop'].includes(action))throw Error();
+  const r=await fetch(base+'/api/live/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',redirect:'error',keepalive:true,signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error();return r.json()
+ };
+ const close=()=>{
+  if(done&&closing)return closing;done=true;if(handle)show('Cerrando la conexión…');
+  if(!handle)return Promise.resolve(null);
+  if(!closing)closing=(async()=>{
+   const remote=post('stop',{handle}).then(r=>r.closed===true,()=>false);
+   try{if(rec?.state==='recording')rec.stop()}catch{}
+   try{Promise.resolve(room?.disconnect()).catch(()=>{})}catch{}
+   const ok=await remote;
+   try{ws?.close()}catch{}
+   return ok
+  })();
+  return closing
+ };
+ const leave=()=>{finish?.('salida');void close()};
+ window.addEventListener('pagehide',leave);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
+ const report={estado:'previo',cierre:null,activas:null,bytes:0};
+ try{
+  const mime=['video/mp4;codecs=avc1.42E01E','video/webm;codecs=vp8'].find(x=>MediaRecorder.isTypeSupported(x));
+  if(!mime)throw Error();
+  const sdk=await import('https://esm.sh/livekit-client@2.26.1?bundle');
+  sdk.setLogLevel?.('silent');
+  if(await health()!==0||done){show('Servicio ocupado o no disponible. No se inició la toma.');return report}
+  room=new sdk.Room({adaptiveStream:false,dynacast:false});
+  report.estado='preparación';
+  const data=await post('prepare',{mode:'unieco',mobilePreset:true});
+  handle=data.handle;
+  if(!handle||done||!data.briefReady)throw Error();
+  show('Conectando con Sofía…');started=performance.now();limit=started+90000;
+  report.estado=await new Promise(resolve=>{
+   finish=resolve;
+   later(()=>resolve('límite'),90000);
+   later(()=>{if(!rec)resolve('sin video')},23000);
+   const subscribe=pub=>{if(!done&&pub.kind==='video'&&!pub.isSubscribed)pub.setSubscribed(true)};
+   room.on(sdk.RoomEvent.TrackPublished,subscribe);
+   room.on(sdk.RoomEvent.Disconnected,()=>resolve('desconexión'));
+   room.on(sdk.RoomEvent.TrackSubscribed,t=>{
+    if(done||rec||t.kind!=='video')return;
+    try{
+     track=t.mediaStreamTrack;
+     if(track.kind!=='video'||track.readyState!=='live')throw Error();
+     track.onended=()=>resolve('pista terminada');
+     const stream=new MediaStream([track]);
+     if(stream.getAudioTracks().length)throw Error();
+     rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8000000});
+     stopped=new Promise(r=>rec.onstop=r);
+     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+     rec.onerror=()=>resolve('error grabador');
+     rec.start(1000);show('Grabando 66 segundos. Mantén esta pestaña visible.');
+     ws.send(JSON.stringify({type:'media_ready',ok:true}));
+     later(()=>resolve('captura'),Math.min(66000,limit-performance.now()));
+    }catch{resolve('error de pista')}
+   });
+   ws=new WebSocket(base.replace('https:','wss:')+'/api/avatar/ws?handle='+encodeURIComponent(handle));
+   ws.onclose=ws.onerror=()=>resolve('canal cerrado');
+   let joined=false;
+   ws.onmessage=async e=>{
+    try{
+     const m=JSON.parse(e.data);
+     if(m.type==='avatar_error')return resolve('error avatar');
+     if(done||joined||m.type!=='avatar_media')return;
+     joined=true;
+     await room.connect(m.url,m.token,{autoSubscribe:false});
+     if(done){await room.disconnect();return}
+     for(const p of room.remoteParticipants.values())for(const pub of p.trackPublications.values())subscribe(pub);
+    }catch{resolve('error sala')}
+   }
+  });
+ }catch{report.estado='error durante '+report.estado}
+ finally{
+  timers.forEach(clearTimeout);
+  if(started)report.msHastaCierre=Math.round(performance.now()-started);
+  report.cierre=await close();
+  if(stopped)await Promise.race([stopped,new Promise(r=>setTimeout(r,2000))]);
+  if(handle)try{report.activas=await health()}catch{}
+ }
+ if(chunks.length){
+  const ext=rec.mimeType.includes('mp4')?'mp4':'webm';
+  const blob=new Blob(chunks,{type:'video/'+ext});
+  report.bytes=blob.size;report.ext=ext;
+  const a=document.querySelector('a');a.href=URL.createObjectURL(blob);
+  a.download='Sofia-'+(report.estado==='captura'?'espera':'parcial')+'.'+ext;
+  a.hidden=false;a.textContent='Guardar copia local';a.click();
+ }
+ if(handle&&(!report.cierre||report.activas!==0))show('Verificar el cierre con Nexo. No repetir.');
+ else if(report.bytes&&report.estado==='captura')show('Sesión cerrada. Revisa la descarga o guarda una copia.');
+ else if(handle)show('Sesión cerrada. Toma incompleta. No repetir.');
+ else show('No se confirmó el inicio. Consultar a Nexo.');
+ return report
+})()).catch(()=>{document.querySelector('p').textContent='Toma interrumpida. Verificar con Nexo antes de repetir.'})},{once:true})
+}else document.querySelector('p').textContent='Esta captura requiere la dirección institucional de prueba.';
+</script></html>

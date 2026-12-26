@@ -190,7 +190,7 @@ test('UniECO admite un manual extenso, conserva sus extremos y rechaza exceso an
  global.fetch=async (_,o)=>{request=JSON.parse(o.body).session;return {ok:false,status:503}};
  try{
   await local(url+'/api/live/start',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({handle:r.handle,sdp:'v=0\r\nm=audio',opening:'NO_INICIAR',knowledgeText:'OTRO'})});
-  assert.equal(request.instructions,item.brief);
+  assert.equal(request.instructions,item.brief);assert.deepEqual(request.delegation,{type:"client",acknowledgement_delay_ms:800});
   assert.equal(request.tools,undefined);assert.equal(request.input,undefined);
  }finally{global.fetch=local;await require('./server.cjs').stop(r.handle)}
  assert.equal(active.size,0);
@@ -232,45 +232,43 @@ test('UniECO da prioridad al contenido, espera la pregunta y conserva el hilo',(
  const prompt=require('./unieco.cjs')('Evento','Equipo de producción');
  for(const term of ['Guionista','Estudio de Producción','cuánta gente','primera frase útil','Nunca pises una pregunta','reanuda automáticamente','turnos'])assert.ok(prompt.includes(term),term);
 });
-test('Una sola solicitud de retoma por corte, correlación, ambas rutas y sin texto del cliente',async()=>{
- const take=require('./turn.cjs');
- for(const route of ['direct','browser']){
-  const wire=[],events=[];
-  const item={mode:'unieco',audioRoute:route,voiceToken:'a',avatar:{interruptConfirmed:async()=>true,setVoiceToken(){}},sideband:{readyState:1,send:m=>wire.push(JSON.parse(m))}};
-  const emit=(type,d)=>events.push({type,...d});
-  let prev='';
-  for(let i=1;i<=2;i++){
-   await take(item,'a',emit);
-   const ticket=events.at(-1).ticket;
-   assert.ok(ticket&&ticket!==prev);
-   for(const m of [{ticket:prev,voiceToken:'a'},{ticket,voiceToken:'b'}])take.resume(item,m,emit);
-   assert.equal(events.at(-1).type,'floor_ready');
-   const msg={voiceToken:'a',ticket,content:'inhabilitar'};
-   take.resume(item,msg,emit);take.resume(item,msg,emit);
-   assert.equal(events.filter(e=>e.type==='resume_status').length,i);
-   assert.equal(events.at(-1).sent,route==='direct');
-   assert.equal(wire.length,route==='direct'?2*i:0);
-   if(route==='direct'){assert.equal(wire.at(-1).type,'session.instructions.append');assert.doesNotMatch(wire.at(-1).content,/inhabilitar/)}
-   prev=ticket;
-  }
- }
-});
 test('UniECO distingue saludo al anfitrión, grupo, pase y límites de la respuesta',()=>{
  const brief=require('./unieco.cjs')('Presentación','Guionista prepara guiones.');
- for(const term of ['Buenas noches','saluda al grupo una vez','nombres de pila y cargos claramente oídos','sin inventar','Espera una invitación inequívoca','careces de herramientas','Guionista prepara guiones.','Si falta el dato','enlaza enseguida'])assert.ok(brief.includes(term),term);
+ for(const term of ['Buenas noches','saluda al grupo una vez','nombres de pila y cargos claramente oídos','sin inventar','Espera una invitación inequívoca','Careces de herramientas','Guionista prepara guiones.','Si falta el dato','una sola historia','adelante, Sofía'])assert.ok(brief.includes(term),term);
 });
-test('UniECO ante relleno solicita resolver antes de reanudar, solo una vez por corte',async()=>{
- const take=require('./turn.cjs'),wire=[];
- const item={mode:'unieco',voiceToken:'a',audioRoute:'direct',avatar:{interruptConfirmed:async()=>true,setVoiceToken(){}},sideband:{readyState:1,send:m=>wire.push(JSON.parse(m))}};
- for(const continueTalk of [true,true,false]){
-  await take(item,'a',()=>{});
-  const msg={ticket:item.ticket,voiceToken:'a',repair:true,continueTalk,content:'texto ajeno'};
-  const n=wire.length;
-  for(let i=0;i<2;i++)take.resume(item,msg,()=>{});
-  assert.equal(wire.length,n+1);
-  const {type,content}=wire.at(-1);
-  assert.equal(type,'session.instructions.append');
-  assert.match(content,/resuélvela ahora/);assert.doesNotMatch(content,/texto ajeno/);
-  assert.equal(content.includes('idea pendiente'),continueTalk);
+test('UniECO mantiene una exposición y no ordena repetir tras una pausa de audio',async()=>{
+ const prompt=require('./unieco.cjs')('Escenario de ensayo','Contenido sintético');
+ assert.match(prompt,/Never delegate to the backend/);
+ assert.match(prompt,/Cada idea ya explicada/);
+ assert.equal(prompt.split('Contenido sintético').length,2);
+ const take=require('./turn.cjs');
+ for(const audioRoute of ['direct','browser']){
+  const wire=[],acks=[];
+  const item={mode:'unieco',voiceToken:'a',audioRoute,avatar:{interruptConfirmed:async()=>true,setVoiceToken(){}},sideband:{readyState:1,send:m=>wire.push(JSON.parse(m))}};
+  for(let i=0;i<2;i++)await take(item,'a',(type,d)=>acks.push({type,...d}));
+  assert.equal(acks.length,2);
+  assert.ok(acks.every(a=>a.type==='floor_ready'&&!a.ticket));
+  assert.equal(wire.length,audioRoute==='direct'?2:0);
+  for(const m of wire)assert.doesNotMatch(m.content,/retoma|continúa|presenta|responde/);
  }
+});
+test('Delegación de cliente: contexto correlacionado una vez, sin confundirlo con entrega de voz',()=>{
+ const wire=[],events=[];
+ const onEvent=require('./delegation.cjs')({send:m=>wire.push(JSON.parse(m))},e=>events.push(e));
+ for(const type of ['session.output_audio.delta','session.output_transcript.delta','session.input_transcript.delta']){
+  assert.equal(onEvent({type,delta:'vamos a ver'}),false);
+ }
+ for(const delegation of [null,{target:'responses',id:'a'},{target:'client'}])onEvent({type:'session.delegation.created',delegation});
+ assert.equal(wire.length,0);
+ for(const id of ['a','b']){
+  const e={type:'session.delegation.created',delegation:{id,target:'client'},delta:'texto no confiable'};
+  onEvent(e);onEvent(e);
+  assert.deepEqual(wire.slice(-2).map(m=>m.type),['session.thinking.append','session.instructions.append']);
+  assert.equal(wire.at(-2).content,'');
+  assert.ok(wire.slice(-2).every(m=>m.delegation_id===id&&!m.content.includes(e.delta)));
+  assert.equal(onEvent({type:'session.thinking.appended',client_event_id:wire.at(-2).event_id}),true);
+  onEvent({type:'error',error:{client_event_id:wire.at(-1).event_id}});
+ }
+ assert.equal(wire.length,4);assert.equal(new Set(wire.map(m=>m.event_id)).size,4);
+ assert.deepEqual(events,['client_delegation','session.thinking.appended','context_error','client_delegation','session.thinking.appended','context_error']);
 });

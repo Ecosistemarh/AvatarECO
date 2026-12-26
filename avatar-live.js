@@ -397,6 +397,12 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  `;
  style.textContent+=`
  #uniPanel #uStage{display:none}
+ #uniPanel:not(.handset) .uWorkspace{display:grid;grid-template-columns:min(30vw,32vh) minmax(0,1fr);gap:3vw;margin:0 3.5vw;min-height:0}
+ #uniPanel .uWorkspace .uEditor{width:100%}
+ #uniPanel.handset .uWorkspace{display:none}
+ #uniPanel #uMonitor{position:relative;align-self:center;width:100%;aspect-ratio:480/854;max-height:96%;background:black;border-radius:12px;overflow:hidden}
+ #uniPanel #uMirror{width:100%;height:100%;object-fit:contain}
+ @media(max-width:760px){#uniPanel:not(.handset) .uWorkspace{display:flex;flex-direction:column;gap:0}#uniPanel #uMonitor{height:18vh;width:auto;flex:none;margin-top:6px}#uniPanel .uWorkspace .uEditor{flex:1}}
  #uniPanel.handset .uEditor,#uniPanel.handset #uProject,#uniPanel.handset #uMobile,#uniPanel.handset #uTime{display:none}
  #uniPanel.handset :is(#uBack,#uHealth,#uFloor,#uPause,#uMic,#uPlay),
  #uniPanel.handset:not(.running) #uEnd{display:none!important}
@@ -426,10 +432,10 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  document.head.append(style);
  panel.innerHTML=`<div class="uBar"><div class="uMark">ECO</div><div style="flex:1"><div class="uTitle" role="heading" aria-level="1">UniECO Sofía</div><div class="uSub" id="uHealth" role="status">Conversación en vivo</div></div><button id="uBack">← Volver</button><button class="primary" id="uProject">Abrir proyección ↗</button><button id="uMobile">Celular</button></div>
  <div id="uStage"><div><strong>Sofía</strong><p>Universidad ECO</p></div><video id="uVideo" playsinline hidden></video></div>
- <div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
+ <div class="uWorkspace"><div id="uMonitor"><video id="uMirror" muted playsinline></video></div><div class="uEditor"><div class="uTabs"><button id="uEvent">Evento</button><button id="uFacts">Conocimiento</button><small id="uSaved" role="status"></small></div>
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
- <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
+ <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div></div>
  <div class="uFoot"><div class="uState"><span id="uSignal" aria-hidden="true" data-voice="off"></span><div><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div></div>
  <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uPlay" hidden>Activar audio</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  const marks=document.querySelector('header .ecoMarks');
@@ -459,7 +465,62 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  let waitingVisible=false;
  const micIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/><path class="slash" d="M2 2l20 20"/></svg>';
  q('Signal').innerHTML=micIcon;
+ // Solo presentación. La espera nunca abre una sesión ni solicita permisos.
+ const still=new URL('./espera/Sofia-Espera.png',location.href).href;
+ const movie=new URL('./espera/Sofia-Bucle.mp4',location.href).href;
+ let localClip,screenClip;
+ function clip(host){
+  const v=host.ownerDocument.createElement('video');
+  v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;background:black;transition:opacity .24s';
+  v.poster=still;v.muted=v.defaultMuted=v.autoplay=v.playsInline=v.loop=true;
+  host.append(v);
+  const fallback=()=>{v.removeAttribute('src');v.load();v.style.background='black url("'+still+'") center/contain no-repeat'};
+  v.addEventListener('error',fallback,{once:true});
+  v.src=movie;
+  if(host!==q('Monitor'))v.addEventListener('loadedmetadata',()=>{
+   if(localClip?.currentTime)v.currentTime=localClip.currentTime;
+  },{once:true});
+  v.play().catch(()=>{if(v.isConnected&&!v.error)fallback()});
+  return v;
+ }
+ function waiting(){
+  if(mobile||panel.hidden)return;
+  localClip??=clip(q('Monitor'));
+  if(projectionReady()&&screenClip?.ownerDocument!==popup.document)screenClip=clip(popup.document.body);
+  for(const v of [localClip,screenClip])if(v?.isConnected){
+   v.hidden=false;v.style.opacity='1';
+   if(v.paused&&v.hasAttribute('src'))v.play().catch(()=>{});
+  }
+ }
+ function clearClips(){
+  for(const v of [localClip,screenClip])if(v){v.pause();v.remove()}
+  localClip=screenClip=null;
+ }
+ async function firstImage(s){
+  const v=s.video;
+  await bounded(v.play(),8000,'Sin reproducción');
+  if(run!==s)return;
+  await bounded(new Promise(resolve=>{
+   const check=()=>{
+    if(s!==run)return resolve();
+    if(v.videoWidth&&v.readyState>=2&&v.srcObject?.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted))return resolve();
+    setTimeout(check,50);
+   };
+   if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(check);
+   else check();
+  }),8000,'Sin imagen');
+ }
+ function revealLive(s){
+  const mirror=q('Mirror');
+  mirror.muted=true;mirror.srcObject=s.video.srcObject;
+  mirror.play().catch(()=>{});
+  for(const v of [localClip,screenClip])if(v){
+   v.style.opacity='0';
+   setTimeout(()=>{if(run===s){v.hidden=true;v.pause()}},260);
+  }
+ }
  function device(on){
+  if(on)clearClips();
   mobile=on;panel.classList.toggle('handset',on);
   if(on)q('Start').innerHTML=micIcon;
   else{q('Start').textContent='Iniciar diálogo';q('Start').removeAttribute('aria-label');delete q('Start').dataset.voice}
@@ -468,6 +529,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   controls();
   waitingVisible=on&&document.hidden;
   if(on&&!waitingVisible)void startUni();
+  if(!on)waiting();
  }
  // Retirar únicamente la credencial obsoleta de este perfil.
  try{localStorage.removeItem('AvatarECO.mobile.v1')}catch{}
@@ -567,14 +629,14 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   }).finally(()=>{healthTask=null});
   return healthTask;
  }
- $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);if(!document.hidden)void warmUni();restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus()};
+ $('tabUni').onclick=()=>{if(!window.ecoCanOpenSanta())return message('Termina la sesión activa antes de cambiar.',true);if(!document.hidden)void warmUni();restore(1-tab);choose(tab);controls();note('Revisa Evento y Conocimiento antes de iniciar.');document.body.classList.add('uniPage');panel.hidden=false;document.title='UniECO Sofía | AvatarECO';q(tab?'Facts':'Event').focus();if(!legacyMobile&&!appEntry)waiting()};
  q('Back').onclick=async()=>{
   if(closing)return;
   if(run&&(!confirm('¿Terminar el diálogo y volver a la consola?')||!await end(run,'Diálogo terminado.')))return;
   if(mobile){device(false);return}
-  panel.hidden=true;document.body.classList.remove('uniPage');document.title=originalTitle;$('tabUni').focus();
+  clearClips();panel.hidden=true;document.body.classList.remove('uniPage');document.title=originalTitle;$('tabUni').focus();
  };
- q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else popup.focus()};
+ q('Project').onclick=()=>{if(!ensureProjection())note('Permite ventanas emergentes.');else{if(!run?.ready)waiting();popup.focus()}};
  // Solo estado efímero. El motor conserva la conversación original.
  // Una pausa de LiveAvatar solo delimita audio. La conversación conserva su propio hilo.
  function hear(s,part){
@@ -655,7 +717,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
   if(s.video){s.video.muted=true;s.video.srcObject=null;s.video.hidden=true}
-  if(!s.mobile){clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
+  if(!s.mobile){q('Mirror').srcObject=null;waiting();clearInterval(s.watch);s.win.removeEventListener('beforeunload',s.leave);
   if(!s.win.closed)s.win.document.getElementById('fs')?.removeAttribute('hidden');}
   let confirmed=true;try{await s.bridge?.stop()}catch{confirmed=false;reason='Cierre remoto no confirmado. Audio local desconectado. Verifica las sesiones en Render y LiveAvatar antes de reiniciar.'}
   closing=false;if(!s.mobile)showStandby();controls();note(reason);return confirmed;
@@ -763,6 +825,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(texts[0].length>16000)return note('Evento supera 16 000 caracteres. Pasa las referencias a Conocimiento.');
   if(JSON.stringify({mode:'unieco',eventText:texts[0],knowledgeText:texts[1]}).length>512000)return note('Los textos exceden el tamaño de la solicitud. No se recortaron.');
   if(!mobile&&!ensureProjection())return note('Abre la proyección primero.');
+  if(!mobile)waiting();
   prepareAudioFromGesture();
   const s=run={zero:performance.now(),metrics:[],mobile,win:mobile?null:popup,video:mobile?q("Video"):projectionVideo,muted:false,paused:false};
   if(mobile)window.uniTiming=()=>run===s?s.metrics.map(x=>({...x})):[];
@@ -850,7 +913,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
      await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
     }else{bridge.mic=s.stream;bridge.ctx=gestureAudioContext}
     note('Conectando voz…');
-   }else{projectionStandby.hidden=true;await s.video.play()}
+   }else{projectionStandby.hidden=true;await firstImage(s)}
    if(run!==s)return;
    if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText,knowledgeText:texts[1]});if(run!==s)return;
    {
@@ -858,6 +921,10 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;
 
+   }
+   if(!s.mobile){
+    if(!s.link||!s.inputAvailable())throw Error('Sin salida de micrófono');
+    revealLive(s);
    }
    s.ready=true;sync();
   }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono y vuelve a iniciar.':e.briefRejected?e.message:s.mobile?(e.message==='Sin inicio'?'Sesión cerrada. Toca el micrófono para comenzar.':e.message==='Sin salida de micrófono'?'No se confirmó el envío de audio. Toca el micrófono para reintentar.':'No se inició. Revisa el audio y la conexión.'):'No se inició. Revisa permiso, acceso, textos y salida de audio.')}

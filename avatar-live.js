@@ -562,6 +562,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    popup.addEventListener('pagehide',clearClips,{once:true});
    return;
   }
+  if(run?.holdClip)return;
   screenClip.hidden=false;screenClip.style.opacity='1';
   if(screenClip.paused&&screenClip.hasAttribute('src'))screenClip.play().catch(()=>{});
  }
@@ -1053,7 +1054,11 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
      if(!s.attachedInput)await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
     }else{bridge.mic=s.stream;bridge.ctx=gestureAudioContext}
     note('Verificando micrófono…');
-   }else{projectionStandby.hidden=true;await firstImage(s)}
+   }else{
+    projectionStandby.hidden=true;
+    await firstImage(s);
+    if(run===s){s.holdClip=true;screenClip?.pause()}
+   }
    if(run!==s)return;
    if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText,knowledgeText:texts[1]});if(run!==s)return;
    {

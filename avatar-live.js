@@ -585,9 +585,9 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   q('Export').disabled=!tab&&!!checking;
   if(mobile){
    const mic=q('Start');
-   q('Video').classList.toggle('onAir',!!(run?.ready&&run.link));
-   mic.disabled=closing||!!run?.touched;
-   mic.dataset.voice=run?.ready&&run.link?'live':run?.touched?'connecting':'off';
+   q('Video').classList.toggle('onAir',!!(run?.ready?run.link:run?.preview));
+   mic.disabled=closing||!!run?.touched||!!(run&&!run.preview&&!run.unlock);
+   mic.dataset.voice=run?.ready&&run.link?'live':'off';
    mic.setAttribute('aria-label',run?.ready&&run.link?'Micrófono activo':run?.touched?'Conectando micrófono':'Activar micrófono');
   }
   q('Back').disabled=closing;q('End').disabled=!run;q('Mic').disabled=!run?.ready||run.paused;q('Pause').disabled=!run?.ready;q('Floor').disabled=!run?.ready||run.paused||run.muted;
@@ -708,7 +708,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  }
  async function end(s,reason){
   if(!s||s!==run)return;
-  s.cancelFrame?.();clearInterval(s.sampler);if(s.mobile)delete window.uniTiming;run=null;closing=true;controls();
+  clearInterval(s.previewTimer);s.cancelFrame?.();clearInterval(s.sampler);if(s.mobile)delete window.uniTiming;run=null;closing=true;controls();
   s.wake?.();clearTimeout(s.wordTimer);clearInterval(s.clock);
   if(s.tick)s.tick();note('Cerrando…');
   s.stream?.getTracks().forEach(t=>t.stop());
@@ -732,18 +732,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(s.metrics.length>=600)s.metrics.shift();
   s.metrics.push({ms:Math.round(performance.now()-s.zero),kind,...extra});
  }
- async function verifyUplink(s){
-  const track=s.stream.getAudioTracks()[0],pc=s.bridge.pc;
-  const sender=pc.getSenders?.().find(x=>x.track===track);
-  let last,goodAt=0,busy=false;
-  const view=ok=>{
-   if(s!==run||s.link===ok)return;
-   s.link=ok;mark(s,ok?'transport':'interrupted');controls();paintTurn(s);
-  };
-  const available=()=>(!s.mobile||(s.bridge.ch?.readyState==='open'&&s.framesOK()))&&track.enabled&&!track.muted&&track.readyState!=='ended'&&
-   (!pc.connectionState||pc.connectionState==='connected')&&pc===s.bridge.pc;
-  let revision=0;
-  if(s.mobile){
+ function monitorMobile(s){
    const v=s.video;
    let frameAt=-Infinity,id,previous;
    const frame=()=>{
@@ -763,6 +752,34 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     return performance.now()-frameAt<1500&&!v.paused&&v.readyState>=2&&v.videoWidth>0&&
      v.srcObject?.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted);
    };
+   s.canPreview=()=>s.connected&&s.bridge.ch?.readyState==='open'&&
+    (!s.bridge.pc?.connectionState||s.bridge.pc.connectionState==='connected')&&s.framesOK();
+   const update=()=>{
+    if(s!==run||s.ready)return;
+    const ok=!!s.canPreview();
+    if(ok===s.preview)return;
+    s.preview=ok;
+    if(ok)mark(s,'preview');
+    controls();
+    if(!s.touched)note(ok?'Toca el micrófono para hablar.':s.unlock?'Toca el micrófono para activar audio y video.':'Conectando voz y video…');
+   };
+   s.previewTimer=setInterval(update,100);
+   s.refreshPreview=update;
+   v.addEventListener('pause',update,{once:true});
+ }
+ async function verifyUplink(s){
+  const track=s.stream.getAudioTracks()[0],pc=s.bridge.pc;
+  const sender=pc.getSenders?.().find(x=>x.track===track);
+  let last,goodAt=0,busy=false;
+  const view=ok=>{
+   if(s!==run||s.link===ok)return;
+   s.link=ok;mark(s,ok?'transport':'interrupted');controls();paintTurn(s);
+  };
+  const available=()=>(!s.mobile||(s.bridge.ch?.readyState==='open'&&s.framesOK()))&&track.enabled&&!track.muted&&track.readyState!=='ended'&&
+   (!pc.connectionState||pc.connectionState==='connected')&&pc===s.bridge.pc;
+  let revision=0;
+  if(s.mobile){
+   const v=s.video;
    const lost=()=>{if(s===run&&!available()){revision++;last=null;view(false)}};
    pc.addEventListener?.('connectionstatechange',lost);
    s.bridge.ch?.addEventListener?.('closing',lost);
@@ -812,7 +829,8 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     last=point;
    }finally{busy=false}
   }
-  while(run===s&&!s.link){await sample();if(!s.link)await new Promise(r=>setTimeout(r,80))}
+  let samples=0;
+  while(run===s&&!s.link){await sample();if(!s.link)await new Promise(r=>setTimeout(r,s.mobile&&samples++<6?20:80))}
   if(run!==s)return;
   s.sampler=setInterval(()=>{
    if(s.paused||s.muted)return;
@@ -820,19 +838,31 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    void sample();
   },500);
  }
+ function enableInput(s){
+  if(s.inputLive)return;
+  s.inputLive=true;mark(s,'enabled');s.stream.getAudioTracks().forEach(t=>t.enabled=true);
+ }
  function openVoice(s){
   if(!s||s!==run||s.touched||document.hidden)return;
-  mark(s,'gesture');s.touched=true;controls();note('Espera a que aparezca Sofía…');
+  if(s.attached&&!s.unlock&&!s.canPreview()){s.refreshPreview();return}
+  mark(s,'gesture');s.touched=true;controls();note('Activando micrófono…');
   prepareAudioFromGesture();
   try{
    const ctx=gestureAudioContext;
-   const input=s.askMic().then(stream=>{
+   const input=s.askMic().then(async stream=>{
     if(run!==s){stream.getTracks().forEach(t=>t.stop());throw Error('Cancelado')}
     mark(s,'permission');s.stream=stream;
     stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>end(s,'Micrófono desconectado.')});
+    // En la ruta ya preparada, conectar la entrada sin esperar play() ni renegociar.
+    if(s.preview&&s.canPreview()){
+     await bounded(s.bridge.attachInput(stream,ctx),8000,'Sin salida de micrófono');
+     if(run!==s)return;
+     s.attachedInput=true;
+     if(s.canPreview())enableInput(s);
+    }
    });
    if(s.attached)s.video.muted=false;
-   s.audio=bounded(Promise.all([input,ctx?.resume(),s.attached?bounded(s.video.play(),5000,'Audio bloqueado'):null]),30000,'Permiso pendiente');
+   s.audio=bounded(Promise.all([input,ctx?.resume(),s.attached&&s.video.paused?bounded(s.video.play(),5000,'Audio bloqueado'):null]),30000,'Permiso pendiente');
    s.audio.catch(e=>end(s,e.name==='NotAllowedError'?'Permite micrófono y audio y toca el icono.':'No se pudo activar el micrófono.'));
    s.wake();
   }catch{void end(s,'No se pudo activar el micrófono.')}
@@ -852,7 +882,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
   if(!mobile){
   s.leave=()=>end(s,'Proyección cerrada.');s.win.addEventListener('beforeunload',s.leave);s.watch=setInterval(()=>{if(s.win.closed)s.leave()},300);
   s.win.document.getElementById('fs').hidden=true;}
-  controls();q('Time').textContent='';note(mobile?'Toca el micrófono · Conectando…':'Comprobando conexión…');
+  controls();q('Time').textContent='';note(mobile?'Conectando…':'Comprobando conexión…');
   try{
    const askMic=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
    if(preset){
@@ -866,7 +896,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    if(!ok&&shared){note('Reintentando conexión…');ok=await warmUni()}
    if(s!==run)return;
    if(!ok)return end(s,mobile?'Servidor no disponible.':'Servidor no disponible. Pulsa Iniciar diálogo para reintentar.');
-   note(mobile?(s.touched?'Espera a que aparezca Sofía…':'Toca el micrófono · Conectando…'):'Preparando micrófono…');
+   note(mobile?(s.touched?'Activando micrófono…':'Conectando…'):'Preparando micrófono…');
    const stream=preset?null:await askMic();
    if(s!==run){stream?.getTracks().forEach(t=>t.stop());return}
    if(!preset)s.stream=stream;
@@ -916,11 +946,18 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
      s.preflight=bridge.begin('','',false,{preconnect:true});
      s.preflight.catch(()=>{if(s===run)void fail()});
     }
+    monitorMobile(s);
+    if(s.preflight)s.preflight.then(()=>{if(run===s){s.connected=true;s.refreshPreview()}},()=>{});
+    else s.unlock=true;
     s.attached=true;
     const early=s.touched;
     if(!early){
-     s.video.play().catch(()=>{});
-     note('Toca el micrófono para comenzar.');
+     s.video.play().catch(e=>{
+      if(run!==s||s.touched)return;
+      if(e.name!=='NotAllowedError')return void fail();
+      s.unlock=true;controls();note('Toca el micrófono para activar audio y video.');
+     });
+     s.refreshPreview();
      await bounded(s.gesture,60000,'Sin inicio');
     }
     if(run!==s)return;
@@ -930,14 +967,14 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     if(gestureAudioContext?.state!=='running')throw Error('Audio bloqueado');
     if(s.preflight){
      await s.preflight;if(run!==s)return;
-     await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
+     if(!s.attachedInput)await bounded(bridge.attachInput(s.stream,gestureAudioContext),8000,'Sin salida de micrófono');
     }else{bridge.mic=s.stream;bridge.ctx=gestureAudioContext}
-    note('Conectando voz y video…');
+    note('Verificando micrófono…');
    }else{projectionStandby.hidden=true;await firstImage(s)}
    if(run!==s)return;
    if(!s.preflight)await bridge.begin('','',false,preset?{}:{eventText,knowledgeText:texts[1]});if(run!==s)return;
    {
-    s.inputLive=true;mark(s,'enabled');s.stream.getAudioTracks().forEach(t=>t.enabled=true);
+    enableInput(s);
     await bounded(verifyUplink(s),8000,'Sin salida de micrófono');
     if(run!==s)return;
 
@@ -946,6 +983,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
     if(!s.link||!s.inputAvailable())throw Error('Sin salida de micrófono');
     revealLive(s);
    }
+   if(s.mobile)clearInterval(s.previewTimer);
    s.ready=true;sync();
   }catch(e){await end(s,s.mobile&&!s.stream&&e.name==='NotAllowedError'?'Permite el micrófono y vuelve a iniciar.':e.briefRejected?e.message:s.mobile?(e.message==='Sin inicio'?'Sesión cerrada. Toca el micrófono para comenzar.':e.message==='Sin salida de micrófono'?'No se confirmó el video o el envío de audio. Toca el micrófono para reintentar.':'No se inició. Revisa el audio y la conexión.'):'No se inició. Revisa permiso, acceso, textos y salida de audio.')}
  };

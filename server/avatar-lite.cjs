@@ -2,7 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const URL_BASE='https://api.liveavatar.com/v1/sessions';
 function avatarConfigured(env){return !!String(env.LIVEAVATAR_API_KEY||'').trim()&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(env.AVATAR_ECO_ID||'').trim());}
-function createAvatar({env,WS,send,onReady,onEnd,onFailure,maxSeconds,fetcher=fetch}){
+function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeconds,fetcher=fetch}){
  let socket=null,id=null,closing=false,started=false,mediaReady=false,controlReady=false,stopping=false,utterance=null,pcm=Buffer.alloc(0),first=true,heartbeat=null,stopTask=null,stage='token';
  let tailTimer=null,clearWait=null,audioSent=false,desiredListening=false,voiceToken=null;const utteranceOwners=new Map();
  function stopRemote(){
@@ -21,7 +21,7 @@ function createAvatar({env,WS,send,onReady,onEnd,onFailure,maxSeconds,fetcher=fe
  async function start(){
   try{
    report('token-request');
-   const tokenRes=await fetcher(URL_BASE+'/token',{method:'POST',headers:{'X-API-KEY':env.LIVEAVATAR_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({mode:'LITE',avatar_id:String(env.AVATAR_ECO_ID).trim(),video_settings:{quality:'medium',encoding:'H264'}}),signal:AbortSignal.timeout(18000)});
+   const tokenRes=await fetcher(URL_BASE+'/token',{method:'POST',headers:{'X-API-KEY':env.LIVEAVATAR_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({mode:'LITE',avatar_id:String(env.AVATAR_ECO_ID).trim(),video_settings:{quality:test360===true?'low':'medium',encoding:'H264'}}),signal:AbortSignal.timeout(18000)});
    if(!tokenRes.ok){fail('token-http-'+tokenRes.status);return;}
    const td=(await tokenRes.json()).data;
    if(!td?.session_token||!td?.session_id)throw Error('token incompleto');id=td.session_id;if(closing){void stopRemote();return;}

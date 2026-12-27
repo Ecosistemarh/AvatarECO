@@ -94,6 +94,13 @@ async function handler(req,res){
    if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(mode,req.headers.origin)))return send(res,503,{error:'El motor de esta modalidad no está configurado'});
    let preset=null;
    const directMobile='mobilePreset' in body;
+   const test360=Object.hasOwn(body,'diagnosticQuality');
+   if(test360){
+    if(mode!=='unieco'||req.headers.origin!==INSTITUTION||body.mobilePreset!==true||
+       body.diagnosticQuality!=='low'||typeof body.eventText!=='string'||Object.keys(body).length!==4)
+     return send(res,400,{error:'Diagnóstico móvil no válido'});
+    delete body.diagnosticQuality;
+   }
    if(directMobile||'mobileAccess' in body){
     const access=body.mobileAccess;
     if(mode!=='unieco'||req.headers.origin!==INSTITUTION||Object.keys(body).length!==(directMobile&&'eventText' in body?3:2)||
@@ -121,7 +128,7 @@ async function handler(req,res){
    const brief=preset?require('./unieco.cjs')('eventText' in body?body.eventText:preset.eventText,preset.knowledgeText):(mode==='unieco'&&('eventText' in body||'knowledgeText' in body)?require('./unieco.cjs')(body.eventText,body.knowledgeText):null);
    console.info('[AvatarECO] preparación solicitada');
    if(MAX_SESSIONS&&active.size>=MAX_SESSIONS)return send(res,429,{error:'Se alcanzó el máximo de sesiones simultáneas'});
-   const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,directMobile,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});
+   const handle=randomBytes(24).toString('hex');const timer=setTimeout(()=>void stop(handle),120000);timer.unref?.();const item={brief,directMobile,test360,id:null,timer,avatar:null,ws:null,created:now(),starting:false,voiceToken:null,mode,origin:req.headers.origin,seconds};active.set(handle,item);if(mode==='santa'){santaRequests.push(now());item.santaSetupTimer=setTimeout(()=>void stop(handle).catch(()=>{}),100000);item.santaSetupTimer.unref?.();}return send(res,201,{handle,maxSessionSeconds:seconds,...(brief?{briefReady:true}:{})});
   }
   const handle=String(body.handle||''),item=active.get(handle);
   if(!item||!item.avatar?.ready||item.starting||item.voiceClosing||item.voiceToken)return send(res,409,{error:'Primero prepara el avatar; una sesión por diálogo'});
@@ -165,7 +172,7 @@ wss.on('connection',(ws,req,handle)=>{
  const item=active.get(handle);if(!item){ws.close();return;}item.ws=ws;clearTimeout(item.timer);item.timer=null;
  let responsive=true;const pulse=setInterval(()=>{if(!responsive){ws.terminate();return;}responsive=false;try{ws.ping();}catch{ws.terminate();}},30000);pulse.unref?.();ws.on('pong',()=>{responsive=true;});
  const emit=(type,data={})=>{if(type==='avatar_speak_start')console.info('[LiveAvatar] inicio de reproducción de voz');if(type==='avatar_speak_end')console.info('[LiveAvatar] fin de reproducción de voz');if(ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<1024*1024)ws.send(JSON.stringify({type,...data}));};
- const avatar=createAvatar({env:avatarEnv(item.mode,item.origin),WS:WebSocket,send:(type,data)=>emit(type,data),onReady:()=>emit('avatar_ready'),onEnd:(info)=>emit('avatar_speak_end',info||{}),onFailure:(reason)=>{emit('avatar_error',{reason});void stop(handle);},maxSeconds:item.mode==='santa'?item.seconds:MAX_SECONDS});
+ const avatar=createAvatar({test360:item.test360,env:avatarEnv(item.mode,item.origin),WS:WebSocket,send:(type,data)=>emit(type,data),onReady:()=>emit('avatar_ready'),onEnd:(info)=>emit('avatar_speak_end',info||{}),onFailure:(reason)=>{emit('avatar_error',{reason});void stop(handle);},maxSeconds:item.mode==='santa'?item.seconds:MAX_SECONDS});
  item.avatar=avatar;
  ws.on('message',raw=>{
   let message;try{message=JSON.parse(raw.toString());}catch{return;}

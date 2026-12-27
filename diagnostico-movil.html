@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 
-<html lang="es-MX"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta name="robots" content="noindex,nofollow"/><script>const localStorage={getItem(){return null},setItem(){},removeItem(){}};history.replaceState(null,"",location.pathname+"?app=1");</script>
+<html lang="es-MX"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta name="robots" content="noindex,nofollow"/><script>const localStorage={getItem(){return null},setItem(){},removeItem(){}};const test360=new URLSearchParams(location.search).get("prueba")==="360";history.replaceState(null,"",location.pathname+"?app=1"+(test360?"&prueba=360":""));</script>
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/eco-180.png"/>
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/eco-192.png"/>
 <meta name="theme-color" content="#202530"/>
@@ -624,6 +624,7 @@ save();
  const bit=x=>typeof x==='boolean'?+x:null;
  const cols='ms base rxPackets rxBytes lost rxFrames decoded dropped width height callbacks presented gapMs clockMs ready paused hidden onAir muted ended remoteMute room micEnabled micMuted micEnded micPackets micGreen browserFrames browserDropped'.split(' ');
  const report={version:1,cols,rows:[],events:[],milestones:{}};
+ if(test360)report.requestedQuality='low';
  const events=['reconnecting','signalReconnecting','reconnected','disconnected','trackSubscribed','trackUnsubscribed','trackMuted','trackUnmuted'];
  const notes=['playing','pause','waiting','stalled','emptied','error','loadeddata'];
  const record=code=>{if(!done&&report.events.length<360)report.events.push([ms(),code])};
@@ -638,6 +639,11 @@ save();
  const original=window.EcoLiveBridge;
  window.EcoLiveBridge=class extends original{
   constructor(...args){super(...args);if(!bridge)bridge=this}
+  prepare(options){
+   if(test360&&options?.mode==='unieco'&&options.mobilePreset===true)
+    return super.prepare({...options,diagnosticQuality:'low'});
+   return super.prepare(options);
+  }
   connectRoom(...args){
    const task=super.connectRoom(...args);
    const watch=setInterval(()=>{if(done||this.room){clearInterval(watch);if(!done)watchRoom(this.room)}},50);
@@ -716,6 +722,15 @@ save();
   a.href=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));
   a.download='AvatarECO-diagnostico.json';a.textContent='Descargar informe';
   a.style.cssText='position:fixed;left:50%;top:43%;transform:translateX(-50%);padding:15px 20px;white-space:nowrap;background:white;color:#97142a;border-radius:12px;font-weight:700;z-index:999999';
+  if(test360){
+   const sample=report.rows.slice().reverse().find(r=>r[8]>0&&r[9]>0);
+   a.download='AvatarECO-diagnostico-360.json';
+   a.textContent='Descargar informe · 360p solicitados';
+   const size=document.createElement('small');
+   size.style.cssText='display:block;text-align:center;margin-top:6px';
+   size.textContent=sample?'Última recepción '+sample[8]+' × '+sample[9]:'Dimensiones desconocidas';
+   a.append(size);
+  }
   mic.style.setProperty('display','none','important');
   panel.append(a);
   window.addEventListener('pagehide',e=>{if(!e.persisted)URL.revokeObjectURL(a.href)},{once:true});

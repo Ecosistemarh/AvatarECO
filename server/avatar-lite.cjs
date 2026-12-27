@@ -64,7 +64,8 @@ function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeco
   pcm=Buffer.concat([pcm,bytes]);clearTimeout(tailTimer);
   // Nexo captures real-time external audio: 1.2 s initial lead and 0.8 s chunks per provider guidance. Other paths unchanged.
   while(pcm.length>=(first?firstBytes:followBytes)){const len=first?firstBytes:followBytes;const chunk=pcm.subarray(0,len);pcm=pcm.subarray(len);if(!sendChunk(chunk))return false;}
-  if(pcm.length){tailTimer=setTimeout(()=>{if(!flush()&&!closing)fail('audio-backpressure');},350);tailTimer.unref?.();}
+  // El primer bloque Nexo solo sale al reunir su colchón o al recibir fin explícito.
+  if(pcm.length&&!(audioProfile==='nexo-continuity'&&first)){tailTimer=setTimeout(()=>{if(!flush()&&!closing)fail('audio-backpressure');},350);tailTimer.unref?.();}
   return true;
  }
  function end(){if(!utterance)return false;const id=utterance;if(!flush())return false;utterance=null;first=true;return command('agent.speak_end',{event_id:id});}

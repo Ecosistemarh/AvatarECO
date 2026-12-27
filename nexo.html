@@ -1,0 +1,45 @@
+<!doctype html><html lang="es-MX"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src 'self'; connect-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none';">
+<title>Avatar ECO · Nexo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4f6;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#263442}header{background:white;padding:18px 30px;border-bottom:3px solid #b50018;display:flex;align-items:center;gap:18px}header a{color:#3b4650;font-size:14px;text-decoration:none}header strong{font-size:20px;color:#9d1023}main{width:min(680px,96%);margin:50px auto;background:white;padding:40px;border-radius:20px;box-shadow:0 12px 35px #20304014}h1{font-size:30px;margin-top:0}p{line-height:1.6}button{border:0;padding:14px 22px;border-radius:12px;background:#b50018;color:white;font-weight:700;font-size:16px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.state{margin:25px 0;padding:14px 16px;background:#f4f6f8;border-radius:12px;font-weight:650}.state.ok{color:#11643c;background:#e8f7ed}.state.error{color:#941628;background:#fceff1}.meter{height:18px;background:#e5e8eb;overflow:hidden;border-radius:12px;margin:16px 0}.fill{height:100%;width:0%;background:#2a9858;transition:width .1s}dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;line-height:1.5}dt{color:#5e6872}dd{margin:0;font-weight:700;text-align:right}small{display:block;color:#596777;line-height:1.5;margin-top:24px}@media(max-width:620px){main{margin:20px auto;padding:24px}header{padding:14px}}
+</style></head><body><header><a href="./">‹ Avatar ECO</a><strong>NEXO</strong></header><main>
+<h1>Prueba de voz en directo</h1>
+<p>Abre la llamada con Nexo en otra pestaña de <strong>Chrome</strong>. Selecciona únicamente esa pestaña y activa «Compartir audio de la pestaña».</p>
+<button id="toggle" type="button">Conectar audio</button>
+<div id="status" class="state" role="status" aria-live="polite">Sin conexión</div>
+<div class="meter" aria-label="Nivel de audio"><div class="fill" id="meter"></div></div>
+<dl><dt>Audio recibido</dt><dd id="received">—</dd><dt>Formato de salida</dt><dd id="format">—</dd><dt>Bloques de 20 ms</dt><dd id="frames">0</dd><dt>Bloques con voz/señal</dt><dd id="voiced">0</dd></dl>
+<small>Diagnóstico local: no graba ni envía audio o imagen, no conecta a LiveAvatar, no consume créditos. No selecciones pantalla completa, ventana ni una pestaña distinta de la llamada autorizada.</small>
+</main>
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id), btn=$('toggle'), status=$('status');
+let capture=null, ctx=null, node=null, source=null, generation=0, active=false, pending=false, frames=0, voiced=0;
+const labels={idle:'Sin conexión',pending:'Selecciona la pestaña de la llamada…',ready:'Captura conectada. Esperando audio…',active:'Audio de la pestaña detectado',stopped:'Captura finalizada'};
+function setStatus(message,kind=''){status.textContent=message;status.className='state'+(kind?' '+kind:'');}
+function reset(){frames=voiced=0;$('frames').textContent='0';$('voiced').textContent='0';$('received').textContent='—';$('format').textContent='—';$('meter').style.width='0%';}
+function release(){const oldTrack=capture;capture=null;active=false;pending=false;generation++;if(node){try{node.port.onmessage=null;node.disconnect()}catch{}node=null}if(source){try{source.disconnect()}catch{}source=null}if(oldTrack)oldTrack.getTracks().forEach(t=>{t.onended=null;t.stop()});if(ctx){const old=ctx;ctx=null;old.close().catch(()=>{})}btn.textContent='Conectar audio';btn.disabled=false;$('meter').style.width='0%';}
+function error(message){release();setStatus(message,'error');}
+const code=`class NexoPCM extends AudioWorkletProcessor{constructor(){super();this.n=0;this.sum=0;this.pcm=new Int16Array(480)}process(inputs,outputs){const channels=inputs[0]||[];for(let k=0;k<(channels[0]?.length||0);k++){let sample=0;for(const c of channels)sample+=c[k]||0;sample/=channels.length;sample=Math.max(-1,Math.min(1,sample));const q=Math.round(sample<0?sample*32768:sample*32767);this.pcm[this.n++]=q;this.sum+=sample*sample;if(this.n===480){const rms=Math.sqrt(this.sum/480);this.port.postMessage({rms,bytes:this.pcm.byteLength});this.n=0;this.sum=0}}for(const out of outputs)for(const ch of out)ch.fill(0);return true}}registerProcessor('nexo-pcm',NexoPCM);`;
+async function start(){if(pending||active)return;reset();pending=true;btn.disabled=true;setStatus(labels.pending);const g=++generation;
+try{if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw new Error('Abre esta prueba en Chrome de escritorio, en una conexión segura.');
+ctx=new AudioContext({sampleRate:24000});const resume=ctx.resume();const selected=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
+if(g!==generation){selected.getTracks().forEach(t=>t.stop());return}capture=selected;const v=selected.getVideoTracks()[0],a=selected.getAudioTracks()[0];
+if(!v||v.getSettings().displaySurface!=='browser')throw new Error('Selecciona una pestaña de Chrome, no una pantalla o ventana.');
+if(!a)throw new Error('No llegó audio. Vuelve a conectar y marca Compartir audio de la pestaña.');
+for(const t of selected.getTracks())t.onended=()=>{if(g===generation){release();setStatus(labels.stopped);}};
+await resume;if(ctx.sampleRate!==24000)throw new Error('El navegador no pudo preparar PCM a 24 kHz.');
+const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));try{await ctx.audioWorklet.addModule(url)}finally{URL.revokeObjectURL(url)}
+if(g!==generation)return;
+source=ctx.createMediaStreamSource(new MediaStream([a]));node=new AudioWorkletNode(ctx,'nexo-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+node.port.onmessage=ev=>{if(g!==generation||!active)return;const data=ev.data;if(data.bytes!==960||!Number.isFinite(data.rms))return;frames++;if(data.rms>.004)voiced++;$('frames').textContent=String(frames);$('voiced').textContent=String(voiced);$('meter').style.width=Math.min(100,Math.max(0,Math.round(data.rms*350)))+'%';if(data.rms>.004){$('received').textContent='Sí';setStatus(labels.active,'ok')}};
+source.connect(node);node.connect(ctx.destination); // generated output is silence: no echo
+pending=false;active=true;btn.disabled=false;btn.textContent='Desconectar';$('format').textContent='PCM 16 bits · 24 kHz · mono';$('received').textContent='Esperando señal';setStatus(labels.ready,'ok');
+}catch(e){if(g!==generation)return;error(e.name==='NotAllowedError'?'Captura cancelada. Conecta cuando estés listo.':e.message||'No se pudo iniciar la captura.');}}
+btn.addEventListener('click',()=>{if(active){release();setStatus(labels.stopped);}else void start();});
+window.addEventListener('pagehide',release);
+})();
+</script></body></html>

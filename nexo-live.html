@@ -6,10 +6,13 @@
 <div class="toolbar"><label for="character">Presentador</label><select id="character"><option value="sofia">Sofía · Universidad ECO</option><option value="nexo">Nexo · Daniel</option></select><button class="call" id="toggle">☎ Conectar avatar</button></div><div class="screen portrait" id="screen"><video id="face" playsinline autoplay></video><div class="placeholder"><h1>Nexo en vivo</h1><p>Abre nuestra llamada en otra pestaña de Chrome. Elige Sofía o Nexo y conecta únicamente esa pestaña con su audio.</p></div></div>
 <div id="status" class="status" role="status" aria-live="polite">Preparado para la prueba</div>
 <div class="stats" id="stats">Sin sesión activa</div><div class="stop">ESC interrumpe el audio en cola durante esta prueba.</div>
-<small>La voz viene de la llamada de ChatGPT y se envía a LiveAvatar para sincronizar la imagen. No se abre otra conversación de IA. No se graba ni conserva audio. Desconecta el avatar al terminar; la llamada de ChatGPT se cierra aparte. Comparte solo con consentimiento de quienes participen.</small>
+<small>La voz viene de ChatGPT. En modo directo escuchas esa llamada; LiveAvatar recibe una copia solo para animar la imagen. No se abre otra conversación de IA. No se graba ni conserva audio. Desconecta el avatar al terminar; la llamada de ChatGPT se cierra aparte. Comparte solo con consentimiento de quienes participen.</small>
 </main>
 <script type="module">
 const BASE='https://avatereco-live.onrender.com';
+// En la prueba principal Chrome conserva el audio original; LiveAvatar se usa solo para imagen.
+// La ruta anterior queda disponible para comparación explícita.
+const directVoice=new URLSearchParams(location.search).get('audio')!=='avatar';
 const $=id=>document.getElementById(id), video=$('face'), btn=$('toggle'), state=$('status'), screen=$('screen'), character=$('character');
 function displayCharacter(){screen.classList.remove('portrait','landscape');screen.classList.add(character.value==='nexo'?'landscape':'portrait')}
 character.addEventListener('change',displayCharacter);displayCharacter();
@@ -34,7 +37,7 @@ async function roomConnect(x,m){
  for(const p of room.remoteParticipants.values())for(const pub of p.trackPublications.values())if(pub.track)add(pub.track);
  const limit=Date.now()+25000;while(s===x&&Date.now()<limit&&(!media.getAudioTracks().length||!media.getVideoTracks().length))await new Promise(r=>setTimeout(r,100));
  if(s!==x)return;if(!media.getAudioTracks().length||!media.getVideoTracks().length)throw Error('LiveAvatar no entregó ambas pistas');
- video.srcObject=media;video.muted=false;try{await video.play()}catch{throw Error('Chrome bloqueó sonido de LiveAvatar; vuelve a intentar con el botón de conexión.')}
+ video.muted=directVoice;video.srcObject=directVoice?new MediaStream(media.getVideoTracks()):media;try{await video.play()}catch{throw Error('Chrome bloqueó la reproducción del avatar; vuelve a intentar con el botón de conexión.')}
  if(s!==x)return;screen.classList.add('ready');if(!send(x,{type:'media_ready',ok:true}))throw Error('Se perdió la comunicación con el avatar');
 }
 async function audioStats(x){
@@ -48,10 +51,11 @@ async function start(){
  try{
   if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Utiliza Chrome en la Mac.');
   x.ctx=new AudioContext({sampleRate:24000});const resumed=x.ctx.resume();
-  const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:true},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
+  const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:!directVoice},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
   if(s!==x){capture.getTracks().forEach(t=>t.stop());return}x.capture=capture;const v=capture.getVideoTracks()[0],a=capture.getAudioTracks()[0];
   if(v?.getSettings().displaySurface!=='browser'||!a)throw Error('Selecciona solo una pestaña de Chrome y marca compartir audio.');
-  if(a.getSettings().suppressLocalAudioPlayback!==true)throw Error('Chrome no confirmó el silencio del audio directo. No conectamos el avatar para evitar voz duplicada.');
+  if(directVoice&&a.getSettings().suppressLocalAudioPlayback===true)throw Error('Chrome silenció la pestaña original. Se liberó la captura: vuelve a conectar para mantener la voz directa.');
+  if(!directVoice&&a.getSettings().suppressLocalAudioPlayback!==true)throw Error('Chrome no confirmó el silencio del audio directo. No conectamos el avatar para evitar voz duplicada.');
   for(const t of capture.getTracks())t.onended=()=>{if(s===x)stop(x,'Dejaste de compartir la pestaña.')};
   await resumed;if(x.ctx.sampleRate!==24000)throw Error('Formato PCM no disponible.');
   const url=URL.createObjectURL(new Blob([worklet],{type:'application/javascript'}));try{await x.ctx.audioWorklet.addModule(url)}finally{URL.revokeObjectURL(url)}
@@ -59,7 +63,7 @@ async function start(){
   btn.disabled=false;btn.className='hangup';btn.textContent='⏹ Colgar avatar';status('Preparando avatar… espera antes de hablar.');
   const r=await fetch(BASE+'/api/nexo/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true,avatar:x.avatar}),signal:x.abort.signal,cache:'no-store'});const d=await r.json();if(s!==x)return;if(!r.ok)throw Error(d.error||'Prueba no disponible');x.handle=d.handle;const ws=x.ws=new WebSocket(BASE.replace('https:','wss:')+'/api/nexo/ws?handle='+encodeURIComponent(d.handle));x.watch=setTimeout(()=>stop(x,'El avatar no quedó listo a tiempo.','error'),65000);
   x.timer=setInterval(()=>{if(s!==x)return;const now=Date.now();if(x.ready&&now-x.statAt>=5000){x.statAt=now;void audioStats(x)}const n=Math.max(0,Math.floor((now-x.startedAt)/1000));$('stats').textContent='Conectado: '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0')+' · turnos: '+x.turns+(Number.isFinite(x.replyMs)?' · audio→inicio avatar: '+x.replyMs+' ms':'');},500);
-  ws.onmessage=async ev=>{if(s!==x)return;try{const m=JSON.parse(ev.data);if(m.type==='avatar_media')await roomConnect(x,m);else if(m.type==='avatar_ready'){clearTimeout(x.watch);x.ready=true;status('Listo. Ya puedes hablar.','ok');}else if(m.type==='avatar_speak_start'){x.replyMs=x.firstSent?Math.round(performance.now()-x.firstSent):null;status((x.avatar==='nexo'?'Nexo':'Sofía')+' está hablando…','ok')}else if(m.type==='avatar_speak_end'&&!x.inSpeech)status('Listo. Sigue conversando.','ok');else if(m.type==='nexo_cleared'){x.blocked=false;status('Audio en cola interrumpido.','ok');}else if(m.type==='avatar_error')stop(x,'No se pudo mantener el avatar: '+m.reason,'error');else if(m.type==='nexo_closed')stop(x,'Sesión finalizada.');}catch(e){stop(x,e.message||'Error al conectar avatar.','error')}};
+  ws.onmessage=async ev=>{if(s!==x)return;try{const m=JSON.parse(ev.data);if(m.type==='avatar_media')await roomConnect(x,m);else if(m.type==='avatar_ready'){clearTimeout(x.watch);x.ready=true;status(directVoice?'Listo. Voz directa de ChatGPT.':'Listo. Audio de LiveAvatar.','ok');}else if(m.type==='avatar_speak_start'){x.replyMs=x.firstSent?Math.round(performance.now()-x.firstSent):null;status((x.avatar==='nexo'?'Nexo':'Sofía')+' está hablando…','ok')}else if(m.type==='avatar_speak_end'&&!x.inSpeech)status('Listo. Sigue conversando.','ok');else if(m.type==='nexo_cleared'){x.blocked=false;status('Audio en cola interrumpido.','ok');}else if(m.type==='avatar_error')stop(x,'No se pudo mantener el avatar: '+m.reason,'error');else if(m.type==='nexo_closed')stop(x,'Sesión finalizada.');}catch(e){stop(x,e.message||'Error al conectar avatar.','error')}};
   ws.onerror=()=>stop(x,'No fue posible conectar LiveAvatar.','error');ws.onclose=()=>stop(x,'Conexión finalizada.');
  }catch(e){if(s===x)stop(x,e.message||'Error de captura.','error')}
 }

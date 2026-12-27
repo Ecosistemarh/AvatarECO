@@ -1,20 +1,17 @@
 'use strict';
 // Enlace de demostración separado. No consulta OpenAI, ni almacena audio.
-const { randomBytes,timingSafeEqual }=require('node:crypto');
+const { randomBytes }=require('node:crypto');
 const {createAvatar,avatarConfigured}=require('./avatar-lite.cjs');
 const ORIGIN='https://ecosistemarh.github.io';
 function createNexoRelay({env=process.env,WS,WebSocketServer,otherActive=()=>0,clock=Date.now,makeAvatar=createAvatar}){
  const wss=new WebSocketServer({noServer:true,maxPayload:20000,perMessageDeflate:false});
  let session=null,closing=null;
- const configuredKey=()=>String(env.NEXO_ACCESS_KEY||'');
- function validKey(k){const key=configuredKey();return /^[a-f0-9]{64}$/.test(key)&&typeof k==='string'&&/^[a-f0-9]{64}$/.test(k)&&timingSafeEqual(Buffer.from(k),Buffer.from(key));}
- function status(){return {enabled:/^[a-f0-9]{64}$/.test(configuredKey()),busy:!!session||!!closing};}
+ function status(){return {enabled:env.NEXO_PUBLIC_ENABLED==='true',busy:!!session||!!closing};}
  function send(ws,type,data={}){if(ws?.readyState===WS.OPEN&&ws.bufferedAmount<128000)ws.send(JSON.stringify({type,...data}));}
  function stop(item=session){if(!item||session!==item)return closing||Promise.resolve(false);session=null;clearTimeout(item.lease);clearTimeout(item.watch);clearInterval(item.ping);const ws=item.ws;send(ws,'nexo_closed');try{ws?.close(1000,'Fin de prueba');}catch{}const task=(async()=>{try{const first=item.avatar?.close();await item.startTask;const ok=await (first??item.avatar?.close());return !item.avatar||ok===true;}catch{return false;}})();closing=task;task.finally(()=>{if(closing===task)closing=null;});return task;}
  function prepare(origin,body){
-  if(origin!==ORIGIN||body?.demo!==true||!['sofia','nexo'].includes(body.avatar)||Object.keys(body).length!==3)return {code:403,error:'Solicitud de prueba no autorizada'};
-  if(!status().enabled)return {code:503,error:'Acceso privado de Nexo no habilitado'};
-  if(!validKey(body.key))return {code:403,error:'Abre tu enlace privado de Nexo'};
+  if(origin!==ORIGIN||body?.demo!==true||!['sofia','nexo'].includes(body.avatar)||Object.keys(body).length!==2)return {code:403,error:'Solicitud de prueba no autorizada'};
+  if(!status().enabled)return {code:503,error:'Nexo no está habilitado'};
   if(session||closing||otherActive()>0)return {code:409,error:'Otra sesión está en uso; vuelve a intentar cuando finalice'};
   const avatarEnv={LIVEAVATAR_API_KEY:env.LIVEAVATAR_API_KEY,AVATAR_ECO_ID:body.avatar==='nexo'?env.NEXO_AVATAR_ID:env.ECO_MIS_CURSOS_AVATAR_ID};
   if(!avatarConfigured(avatarEnv))return {code:503,error:'Avatar seleccionado no configurado'};

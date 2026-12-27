@@ -1,0 +1,60 @@
+<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexo · Prueba en vivo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4f6;color:#243442;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}header{display:flex;align-items:center;gap:22px;background:#fff;border-bottom:3px solid #b50018;padding:18px 24px}header a{color:#3d4750;text-decoration:none}header strong{color:#a70e23;font-size:21px}main{max-width:900px;margin:24px auto;padding:0 18px;text-align:center}.screen{background:#18232b;min-height:360px;border-radius:18px;overflow:hidden;position:relative;display:grid;place-items:center}.screen video{display:none;width:100%;max-height:70vh;object-fit:contain;background:#18232b}.screen.ready video{display:block}.screen.ready .placeholder{display:none}.placeholder{color:#e5e9ec;padding:35px;max-width:600px;line-height:1.65}h1{font-size:30px;margin:0 0 12px}.status{padding:14px;background:#fff;margin:14px 0;border-radius:12px;min-height:50px;font-weight:650}.status.ok{background:#e7f6ed;color:#13663c}.status.error{background:#fcebec;color:#961426}button{padding:14px 24px;background:#b50018;border:0;color:#fff;border-radius:12px;font-weight:700;font-size:16px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}small{display:block;color:#5c6770;line-height:1.5;margin-top:18px}.stats{font-variant-numeric:tabular-nums;font-size:13px;margin:12px 0;color:#52616c}.stop{color:#52616c;font-size:13px;margin-top:6px}.notice{font-size:14px;line-height:1.5}
+</style></head><body><header><a href="./nexo.html">‹ Nexo</a><strong>NEXO · Avatar ECO</strong></header><main>
+<div class="screen" id="screen"><video id="face" playsinline autoplay></video><div class="placeholder"><h1>Nexo en vivo</h1><p>Prueba temporal con la imagen de Sofía. Abre una llamada conmigo en otra pestaña de Chrome. Luego conecta únicamente esa pestaña con su audio y espera a ver el avatar.</p></div></div>
+<div id="status" class="status" role="status" aria-live="polite">Preparado para la prueba</div><button id="toggle">Conectar avatar</button>
+<div class="stats" id="stats">Sin sesión activa</div><div class="stop">ESC interrumpe el audio en cola durante esta prueba.</div>
+<small>La voz viene de la llamada de ChatGPT y se envía a LiveAvatar para sincronizar la imagen. No se abre otra conversación de IA. No se graba ni conserva audio. Prueba breve, con datos ficticios y consentimiento de quienes participen.</small>
+</main>
+<script type="module">
+const BASE='https://avatereco-live.onrender.com';
+const $=id=>document.getElementById(id), video=$('face'), btn=$('toggle'), state=$('status'), screen=$('screen');
+let s=null;
+function status(msg,kind=''){state.textContent=msg;state.className='status'+(kind?' '+kind:'')}
+function send(x,m){if(s!==x||x.ws?.readyState!==1||x.ws.bufferedAmount>196608)return false;x.ws.send(JSON.stringify(m));return true}
+function stop(x,msg='Sesión finalizada',kind=''){if(s!==x)return;s=null;x.closed=true;x.ready=false;clearTimeout(x.watch);clearInterval(x.timer);try{x.abort.abort()}catch{}try{x.node?.disconnect();x.source?.disconnect();if(x.node)x.node.port.onmessage=null}catch{}x.capture?.getTracks().forEach(t=>{t.onended=null;t.stop()});x.ctx?.close().catch(()=>{});if(x.handle)fetch(BASE+'/api/nexo/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({handle:x.handle}),keepalive:true}).catch(()=>{});try{x.ws?.close();x.room?.disconnect()}catch{}video.pause();video.srcObject=null;screen.classList.remove('ready');btn.disabled=false;btn.textContent='Conectar avatar';$('stats').textContent='Sesión finalizada';status(msg,kind)}
+function packet(x){if(!x.queue.length)return true;const l=x.queue.reduce((n,b)=>n+b.byteLength,0), b=new Uint8Array(l);let i=0;for(const u of x.queue){b.set(u,i);i+=u.byteLength}x.queue=[];let a='';for(let j=0;j<b.length;j++)a+=String.fromCharCode(b[j]);return send(x,{type:'pcm',audio:btoa(a)})}
+function resetAudio(x){x.queue=[];x.pre=[];x.inSpeech=false;x.quiet=0}
+function relay(x,m){if(s!==x||!x.ready||x.blocked)return;if(!m?.pcm||m.pcm.byteLength!==960||!Number.isFinite(m.rms))return;const block=new Uint8Array(m.pcm);if(m.rms>.004){if(!x.inSpeech){x.inSpeech=true;x.queue.push(...x.pre);x.pre=[];x.firstSent=performance.now();x.turns++;status('Nexo está hablando…','ok')}x.quiet=0;}else if(!x.inSpeech){x.pre.push(block);if(x.pre.length>3)x.pre.shift();return;}else x.quiet++;
+ x.queue.push(block);if(x.queue.length>=5&&!packet(x))return stop(x,'Conexión de audio saturada. Se volvió al audio directo.','error');
+ if(x.quiet>=15&&x.inSpeech){if(!packet(x)||!send(x,{type:'end'}))return stop(x,'No se pudo cerrar el turno.','error');x.inSpeech=false;x.quiet=0;x.pre=[];}
+}
+const worklet=`class AudioPCM extends AudioWorkletProcessor{constructor(){super();this.n=0;this.s=0;this.buf=new Int16Array(480)}process(inputs,outputs){const cs=inputs[0]||[];for(let i=0;i<(cs[0]?.length||0);i++){let v=0;for(const c of cs)v+=c[i]||0;v=Math.max(-1,Math.min(1,v/cs.length));this.buf[this.n++]=Math.round(v<0?v*32768:v*32767);this.s+=v*v;if(this.n===480){const pcm=this.buf.buffer;this.port.postMessage({pcm,rms:Math.sqrt(this.s/480)},[pcm]);this.buf=new Int16Array(480);this.n=0;this.s=0;}}for(const out of outputs)for(const c of out)c.fill(0);return true}}registerProcessor('nexo-relay-pcm',AudioPCM);`;
+async function roomConnect(x,m){
+ const sdk=await import('https://esm.sh/livekit-client@2.26.1?bundle');if(s!==x)return;
+ const room=x.room=new sdk.Room({adaptiveStream:false,dynacast:false}), media=new MediaStream();x.media=media;
+ const add=track=>{if(s!==x||!track?.mediaStreamTrack)return;const t=track.mediaStreamTrack;for(const o of media.getTracks())if(o.kind===t.kind&&o.id!==t.id)media.removeTrack(o);if(!media.getTracks().some(o=>o.id===t.id))media.addTrack(t)};
+ room.on(sdk.RoomEvent.TrackSubscribed,add);room.on(sdk.RoomEvent.TrackUnsubscribed,t=>{if(t.mediaStreamTrack)media.removeTrack(t.mediaStreamTrack);if(s===x)stop(x,'Se perdió una pista del avatar.','error')});
+ room.on(sdk.RoomEvent.Disconnected,()=>{if(s===x)stop(x,'Avatar desconectado. Se restauró la llamada directa.','error')});
+ await room.connect(m.url,m.token,{autoSubscribe:true});if(s!==x){await room.disconnect();return}
+ for(const p of room.remoteParticipants.values())for(const pub of p.trackPublications.values())if(pub.track)add(pub.track);
+ const limit=Date.now()+25000;while(s===x&&Date.now()<limit&&(!media.getAudioTracks().length||!media.getVideoTracks().length))await new Promise(r=>setTimeout(r,100));
+ if(s!==x)return;if(!media.getAudioTracks().length||!media.getVideoTracks().length)throw Error('LiveAvatar no entregó ambas pistas');
+ video.srcObject=media;video.muted=false;try{await video.play()}catch{throw Error('Chrome bloqueó sonido de LiveAvatar; vuelve a intentar con el botón de conexión.')}
+ if(s!==x)return;screen.classList.add('ready');if(!send(x,{type:'media_ready',ok:true}))throw Error('Se perdió la comunicación con el avatar');
+}
+async function start(){
+ if(s)return;const x={abort:new AbortController(),ready:false,blocked:false,queue:[],pre:[],inSpeech:false,quiet:0,turns:0};s=x;btn.disabled=true;status('Selecciona la pestaña de ChatGPT y comparte su audio…');
+ try{
+  if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Utiliza Chrome en la Mac.');
+  x.ctx=new AudioContext({sampleRate:24000});const resumed=x.ctx.resume();
+  const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:true},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
+  if(s!==x){capture.getTracks().forEach(t=>t.stop());return}x.capture=capture;const v=capture.getVideoTracks()[0],a=capture.getAudioTracks()[0];
+  if(v?.getSettings().displaySurface!=='browser'||!a)throw Error('Selecciona solo una pestaña de Chrome y marca compartir audio.');
+  if(a.getSettings().suppressLocalAudioPlayback!==true)throw Error('Chrome no confirmó el silencio del audio directo. No conectamos el avatar para evitar voz duplicada.');
+  for(const t of capture.getTracks())t.onended=()=>{if(s===x)stop(x,'Dejaste de compartir la pestaña.')};
+  await resumed;if(x.ctx.sampleRate!==24000)throw Error('Formato PCM no disponible.');
+  const url=URL.createObjectURL(new Blob([worklet],{type:'application/javascript'}));try{await x.ctx.audioWorklet.addModule(url)}finally{URL.revokeObjectURL(url)}
+  if(s!==x)return;x.source=x.ctx.createMediaStreamSource(new MediaStream([a]));x.node=new AudioWorkletNode(x.ctx,'nexo-relay-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});x.node.port.onmessage=e=>relay(x,e.data);x.source.connect(x.node);x.node.connect(x.ctx.destination);
+  btn.disabled=false;btn.textContent='Desconectar';status('Preparando avatar… espera antes de hablar.');
+  const r=await fetch(BASE+'/api/nexo/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true}),signal:x.abort.signal,cache:'no-store'});const d=await r.json();if(s!==x)return;if(!r.ok)throw Error(d.error||'Prueba no disponible');x.handle=d.handle;const ws=x.ws=new WebSocket(BASE.replace('https:','wss:')+'/api/nexo/ws?handle='+encodeURIComponent(d.handle));x.watch=setTimeout(()=>stop(x,'El avatar no quedó listo a tiempo.','error'),65000);
+  x.timer=setInterval(()=>{if(s!==x)return;const n=Math.max(0,Math.ceil((d.expiresAt-Date.now())/1000));$('stats').textContent='Tiempo restante: '+n+' s · turnos: '+x.turns+(Number.isFinite(x.replyMs)?' · audio→inicio avatar: '+x.replyMs+' ms':'');if(!n)stop(x,'Terminó el tiempo de prueba.');},500);
+  ws.onmessage=async ev=>{if(s!==x)return;try{const m=JSON.parse(ev.data);if(m.type==='avatar_media')await roomConnect(x,m);else if(m.type==='avatar_ready'){clearTimeout(x.watch);x.ready=true;status('Listo. Ya puedes hablar con Nexo.','ok');}else if(m.type==='avatar_speak_start'){x.replyMs=x.firstSent?Math.round(performance.now()-x.firstSent):null;status('Nexo está hablando…','ok')}else if(m.type==='avatar_speak_end'&&!x.inSpeech)status('Listo. Sigue conversando con Nexo.','ok');else if(m.type==='nexo_cleared'){x.blocked=false;status('Audio en cola interrumpido.','ok');}else if(m.type==='avatar_error')stop(x,'No se pudo mantener el avatar: '+m.reason,'error');else if(m.type==='nexo_closed')stop(x,'Sesión finalizada.');}catch(e){stop(x,e.message||'Error al conectar avatar.','error')}};
+  ws.onerror=()=>stop(x,'No fue posible conectar LiveAvatar.','error');ws.onclose=()=>stop(x,'Conexión finalizada.');
+ }catch(e){if(s===x)stop(x,e.message||'Error de captura.','error')}
+}
+btn.addEventListener('click',()=>{if(s)stop(s);else void start()});window.addEventListener('keydown',e=>{const x=s;if(e.key==='Escape'&&x?.ready&&!x.blocked){resetAudio(x);x.blocked=true;if(!send(x,{type:'interrupt'}))stop(x,'No pudo interrumpirse el audio.','error');else status('Limpiando audio en cola…')}});
+window.addEventListener('pagehide',()=>{if(s)stop(s)});
+</script></body></html>

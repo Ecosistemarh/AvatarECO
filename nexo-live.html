@@ -11,8 +11,6 @@
 <script type="module">
 const BASE='https://avatereco-live.onrender.com';
 const $=id=>document.getElementById(id), video=$('face'), btn=$('toggle'), state=$('status'), screen=$('screen'), character=$('character');
-const storedKey=()=>{let key='';try{const h=location.hash.slice(1);if(/^[a-f0-9]{64}$/.test(h)){sessionStorage.setItem('nexoPrivateKey',h);history.replaceState(null,'',location.pathname+location.search);key=h}else key=sessionStorage.getItem('nexoPrivateKey')||''}catch{}return key};
-const privateKey=storedKey();
 function displayCharacter(){screen.classList.remove('portrait','landscape');screen.classList.add(character.value==='nexo'?'landscape':'portrait')}
 character.addEventListener('change',displayCharacter);displayCharacter();
 let s=null;
@@ -40,7 +38,7 @@ async function roomConnect(x,m){
  if(s!==x)return;screen.classList.add('ready');if(!send(x,{type:'media_ready',ok:true}))throw Error('Se perdió la comunicación con el avatar');
 }
 async function start(){
- if(s)return;if(!/^[a-f0-9]{64}$/.test(privateKey)){status('Abre el enlace privado de Nexo para conectar el avatar.','error');return}const x={avatar:character.value,startedAt:Date.now(),abort:new AbortController(),ready:false,blocked:false,queue:[],pre:[],inSpeech:false,quiet:0,turns:0};s=x;character.disabled=true;btn.disabled=true;status('Selecciona la pestaña de ChatGPT y comparte su audio…');
+ if(s)return;const x={avatar:character.value,startedAt:Date.now(),abort:new AbortController(),ready:false,blocked:false,queue:[],pre:[],inSpeech:false,quiet:0,turns:0};s=x;character.disabled=true;btn.disabled=true;status('Selecciona la pestaña de ChatGPT y comparte su audio…');
  try{
   if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Utiliza Chrome en la Mac.');
   x.ctx=new AudioContext({sampleRate:24000});const resumed=x.ctx.resume();
@@ -53,7 +51,7 @@ async function start(){
   const url=URL.createObjectURL(new Blob([worklet],{type:'application/javascript'}));try{await x.ctx.audioWorklet.addModule(url)}finally{URL.revokeObjectURL(url)}
   if(s!==x)return;x.source=x.ctx.createMediaStreamSource(new MediaStream([a]));x.node=new AudioWorkletNode(x.ctx,'nexo-relay-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});x.node.port.onmessage=e=>relay(x,e.data);x.source.connect(x.node);x.node.connect(x.ctx.destination);
   btn.disabled=false;btn.className='hangup';btn.textContent='⏹ Colgar avatar';status('Preparando avatar… espera antes de hablar.');
-  const r=await fetch(BASE+'/api/nexo/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true,avatar:x.avatar,key:privateKey}),signal:x.abort.signal,cache:'no-store'});const d=await r.json();if(s!==x)return;if(!r.ok)throw Error(d.error||'Prueba no disponible');x.handle=d.handle;const ws=x.ws=new WebSocket(BASE.replace('https:','wss:')+'/api/nexo/ws?handle='+encodeURIComponent(d.handle));x.watch=setTimeout(()=>stop(x,'El avatar no quedó listo a tiempo.','error'),65000);
+  const r=await fetch(BASE+'/api/nexo/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true,avatar:x.avatar}),signal:x.abort.signal,cache:'no-store'});const d=await r.json();if(s!==x)return;if(!r.ok)throw Error(d.error||'Prueba no disponible');x.handle=d.handle;const ws=x.ws=new WebSocket(BASE.replace('https:','wss:')+'/api/nexo/ws?handle='+encodeURIComponent(d.handle));x.watch=setTimeout(()=>stop(x,'El avatar no quedó listo a tiempo.','error'),65000);
   x.timer=setInterval(()=>{if(s!==x)return;const n=Math.max(0,Math.floor((Date.now()-x.startedAt)/1000));$('stats').textContent='Conectado: '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0')+' · turnos: '+x.turns+(Number.isFinite(x.replyMs)?' · audio→inicio avatar: '+x.replyMs+' ms':'');},500);
   ws.onmessage=async ev=>{if(s!==x)return;try{const m=JSON.parse(ev.data);if(m.type==='avatar_media')await roomConnect(x,m);else if(m.type==='avatar_ready'){clearTimeout(x.watch);x.ready=true;status('Listo. Ya puedes hablar.','ok');}else if(m.type==='avatar_speak_start'){x.replyMs=x.firstSent?Math.round(performance.now()-x.firstSent):null;status((x.avatar==='nexo'?'Nexo':'Sofía')+' está hablando…','ok')}else if(m.type==='avatar_speak_end'&&!x.inSpeech)status('Listo. Sigue conversando.','ok');else if(m.type==='nexo_cleared'){x.blocked=false;status('Audio en cola interrumpido.','ok');}else if(m.type==='avatar_error')stop(x,'No se pudo mantener el avatar: '+m.reason,'error');else if(m.type==='nexo_closed')stop(x,'Sesión finalizada.');}catch(e){stop(x,e.message||'Error al conectar avatar.','error')}};
   ws.onerror=()=>stop(x,'No fue posible conectar LiveAvatar.','error');ws.onclose=()=>stop(x,'Conexión finalizada.');

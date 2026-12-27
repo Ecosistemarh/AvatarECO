@@ -8,8 +8,8 @@
   },
   "scripts": {
     "start": "node server.cjs",
-    "check": "node --check server.cjs && node --check avatar-lite.cjs && node --check ../avatar-live-bridge.js && node --check ../avatar-pcm-worklet.js && node --check ../avatar-live.js",
-    "test": "node --test test.cjs"
+    "check": "node --check server.cjs && node --check avatar-lite.cjs && node --check ../avatar-live-bridge.js && node --check ../avatar-pcm-worklet.js && node --check ../avatar-live.js && node --check nexo-relay.cjs",
+    "test": "node --test test.cjs test-nexo.cjs"
   },
   "dependencies": {
     "gpt-tokenizer": "4.1.2",

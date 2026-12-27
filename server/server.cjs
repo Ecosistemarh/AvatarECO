@@ -7,6 +7,7 @@ const {randomBytes}=require('node:crypto');
 const {WebSocketServer,WebSocket}=require('ws');
 const {createAvatar,avatarConfigured}=require('./avatar-lite.cjs');
 const {createDirectAudio}=require('./direct-audio.cjs');
+const {createNexoRelay}=require('./nexo-relay.cjs');
 const {SANTA_ID,FAREWELL,GREETING,duration,demoData,buildSantaPrompt,santaVoice,provisionSantaVoice}=require('./santa.cjs');
 const VERSION='0.3.17-gpt-live-lite';
 const santaEnv=()=>({...process.env,AVATAR_ECO_ID:process.env.AVATAR_SANTA_ID||SANTA_ID});
@@ -26,6 +27,7 @@ const ROOT=path.resolve(__dirname,'..');
 const MAX_SECONDS=Math.min(86400,Math.max(0,Number(process.env.MAX_SESSION_SECONDS)||0));
 const MAX_SESSIONS=Math.min(100,Math.max(0,Number(process.env.MAX_ACTIVE_SESSIONS)||0));
 const active=new Map();
+const nexoRelay=createNexoRelay({WS:WebSocket,WebSocketServer,otherActive:()=>active.size});
 const now=()=>Date.now();
 function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 function cors(req,res){const o=req.headers.origin;if(o&&!allowedOrigins.has(o))return false;if(o){res.setHeader('Access-Control-Allow-Origin',o);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');}return true;}
@@ -79,6 +81,14 @@ async function handler(req,res){
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(!cors(req,res))return send(res,403,{error:'Origen no autorizado'});
  if(req.method==='OPTIONS')return send(res,204,{});
+ if(req.method==='POST'&&['/api/nexo/prepare','/api/nexo/stop'].includes(pathname)){
+  if(req.headers.origin!==INSTITUTION)return send(res,403,{error:'Origen no autorizado'});
+  if(!String(req.headers['content-type']||'').startsWith('application/json'))return send(res,415,{error:'Se requiere JSON'});
+  try{const body=await json(req);if(pathname==='/api/nexo/stop')return send(res,200,{closed:await nexoRelay.closeHandle(req.headers.origin,body)});
+  const r=nexoRelay.prepare(req.headers.origin,body);const {code,...data}=r;return send(res,code,data);
+  }catch(e){return send(res,e.status||400,{error:'Solicitud Nexo inválida'});}
+ }
+
  if(req.method==='GET'&&pathname==='/health')return send(res,200,health(req.headers.origin));
  if(req.method==='GET'&&staticFiles.has(pathname)){try{const name=staticFiles.get(pathname);const data=await fs.promises.readFile(path.join(ROOT,name));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':name.endsWith('.png')?'image/png':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(data);return;}catch{return send(res,404,{error:'Archivo de consola no disponible; usa la raíz del repositorio en Render'});}}
  if(req.method!=='POST'||!['/api/live/prepare','/api/live/start','/api/live/stop','/api/live/voice-stop'].includes(pathname))return send(res,404,{error:'Ruta desconocida'});
@@ -164,6 +174,7 @@ server.requestTimeout=70000;
 const wss=new WebSocketServer({noServer:true,maxPayload:1024*1024,perMessageDeflate:false});
 server.on('upgrade',(req,socket,head)=>{
  let url;try{url=new URL(req.url,'http://localhost');}catch{socket.destroy();return;}
+ if(nexoRelay.upgrade(req,socket,head,url))return;
  const handle=url.searchParams.get('handle'),item=active.get(handle);
  if(!allowedOrigins.has(req.headers.origin)||url.pathname!=='/api/avatar/ws'||!item||item.ws||((item.origin===INSTITUTION||req.headers.origin===INSTITUTION)&&req.headers.origin!==item.origin)){socket.destroy();return;}
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req,handle));
@@ -193,7 +204,8 @@ wss.on('connection',(ws,req,handle)=>{
 if(require.main===module){
  if(process.env.SANTA_PROVISION_VOICE==='1'&&!process.env.OPENAI_SANTA_VOICE_ID)void provisionSantaVoice().then(id=>{if(id)console.info('[Navidad ECO] voz creada: '+id);}).catch(err=>console.warn('[Navidad ECO] creación de voz no confirmada: '+err.message));
  server.listen(Number(process.env.PORT||10000),'0.0.0.0',()=>console.log('AvatarECO '+VERSION+' listo, claves privadas '+(health().configured.openai?'presentes':'pendientes')));
- const shutdown=()=>{server.close();Promise.allSettled([...active.keys()].map(stop)).finally(()=>process.exit(0));setTimeout(()=>process.exit(1),9000).unref();};
+ const shutdown=()=>{server.close();Promise.allSettled([...active.keys()].map(stop).concat(nexoRelay.stop())).finally(()=>process.exit(0));setTimeout(()=>process.exit(1),9000).unref();};
  process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
 }
 module.exports={server,handler,active,stop,stopVoice,health,avatarEnv};
+

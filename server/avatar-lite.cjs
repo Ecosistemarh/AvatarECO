@@ -2,7 +2,8 @@
 const {randomUUID}=require('node:crypto');
 const URL_BASE='https://api.liveavatar.com/v1/sessions';
 function avatarConfigured(env){return !!String(env.LIVEAVATAR_API_KEY||'').trim()&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(env.AVATAR_ECO_ID||'').trim());}
-function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeconds,fetcher=fetch}){
+function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeconds,audioProfile='default',fetcher=fetch}){
+ const firstBytes=audioProfile==='nexo-continuity'?57600:28800, followBytes=audioProfile==='nexo-continuity'?38400:19200;
  let socket=null,id=null,closing=false,started=false,mediaReady=false,controlReady=false,stopping=false,utterance=null,pcm=Buffer.alloc(0),first=true,heartbeat=null,stopTask=null,stage='token';
  let tailTimer=null,clearWait=null,audioSent=false,desiredListening=false,voiceToken=null;const utteranceOwners=new Map();
  function stopRemote(){
@@ -61,8 +62,8 @@ function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeco
   if(!utterance){utterance=randomUUID();first=true;pcm=Buffer.alloc(0);}
   const bytes=Buffer.from(encoded,'base64');if(!bytes.length||bytes.length%2)return false;
   pcm=Buffer.concat([pcm,bytes]);clearTimeout(tailTimer);
-  // 600 ms prebuffer, then 400 ms: the one-second previous threshold exhausted the initial lead.
-  while(pcm.length>=(first?28800:19200)){const len=first?28800:19200;const chunk=pcm.subarray(0,len);pcm=pcm.subarray(len);if(!sendChunk(chunk))return false;}
+  // Nexo captures real-time external audio: 1.2 s initial lead and 0.8 s chunks per provider guidance. Other paths unchanged.
+  while(pcm.length>=(first?firstBytes:followBytes)){const len=first?firstBytes:followBytes;const chunk=pcm.subarray(0,len);pcm=pcm.subarray(len);if(!sendChunk(chunk))return false;}
   if(pcm.length){tailTimer=setTimeout(()=>{if(!flush()&&!closing)fail('audio-backpressure');},350);tailTimer.unref?.();}
   return true;
  }
@@ -81,3 +82,4 @@ function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeco
  return {start,close,command,push,end,interrupt,interruptConfirmed,setVoiceToken,setListening,get ready(){return !closing&&controlReady&&mediaReady;},get closed(){return closing;},media(ok,reason){if(!ok){const r=['sdk','room','video','audio','timeout','disconnected'].includes(reason)?reason:'unknown';fail('browser-'+r);return;}if(!mediaReady){mediaReady=true;report('media-ready');announce();}}};
 }
 module.exports={avatarConfigured,createAvatar};
+

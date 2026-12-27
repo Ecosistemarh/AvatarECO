@@ -29,13 +29,19 @@ function createNexoRelay({env=process.env,WS,WebSocketServer,otherActive=()=>0,c
  function start(item){
   const ws=item.ws;const emit=(type,data)=>send(ws,type,data);
   const fail=reason=>{if(session!==item)return;emit('avatar_error',{reason});void stop(item);};
-  const avatar=makeAvatar({env:item.avatarEnv,WS,send:emit,onReady:()=>{if(session!==item)return;item.ready=true;avatar.setVoiceToken(item.token);emit('avatar_ready');},onEnd:info=>emit('avatar_speak_end',info||{}),onFailure:fail});item.avatar=avatar;
+  const avatar=makeAvatar({env:item.avatarEnv,WS,audioProfile:'nexo-continuity',send:emit,onReady:()=>{if(session!==item)return;item.ready=true;avatar.setVoiceToken(item.token);emit('avatar_ready');},onEnd:info=>emit('avatar_speak_end',info||{}),onFailure:fail});item.avatar=avatar;
   item.watch=setInterval(()=>{if(otherActive()>0)void stop(item);},1000);item.watch.unref?.();
   let pong=true;item.ping=setInterval(()=>{if(!pong){void stop(item);return;}pong=false;try{ws.ping()}catch{void stop(item)}},15000);item.ping.unref?.();ws.on('pong',()=>{pong=true;});
   ws.on('close',()=>void stop(item));ws.on('error',()=>void stop(item));
   ws.on('message',raw=>{if(session!==item||otherActive()>0){void stop(item);return;}let m;try{m=JSON.parse(raw.toString())}catch{return}
    if(m?.type==='media_ready'){avatar.media(m.ok===true,m.reason);return;}
    if(!item.ready||item.blocked)return;
+   if(m?.type==='stats'){
+    const fields=['frames','gapMs','clipped','lost','received','concealed','samples','jitterMs','bufferMs'];
+    if(clock()-(item.lastStats||0)<4000)return;item.lastStats=clock();
+    const stats={};for(const k of fields)if(Number.isFinite(m[k])&&m[k]>=0&&m[k]<=1e12)stats[k]=Math.round(m[k]*100)/100;
+    console.info('[Nexo audio] '+JSON.stringify(stats));return;
+   }
    if(m?.type==='pcm'){
     const x=m.audio;if(typeof x!=='string'||x.length>16000||!x.length||!/^[A-Za-z0-9+/]+={0,2}$/.test(x))return fail('pcm-inválido');
     const b=Buffer.from(x,'base64');if(!b.length||b.length%2||b.toString('base64')!==x)return fail('pcm-inválido');

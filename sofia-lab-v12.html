@@ -1,0 +1,42 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Sofía · Prueba de labios 12</title><style>
+:root{font-family:system-ui,sans-serif;color:#f6f7f8;background:#111}.stage{width:min(100%,calc((100dvh - 100px)*480/854),560px);aspect-ratio:480/854;position:relative;overflow:hidden;background:#1c1917;margin:auto}video{display:block;width:100%;height:100%;object-fit:contain}#mouth{position:absolute;pointer-events:none;image-rendering:auto;display:none}body{margin:0;display:grid;min-height:100dvh;align-content:center;justify-items:center;gap:12px}.controls{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;max-width:95vw}button,select{background:#27272a;color:white;border:1px solid #71717a;border-radius:100px;font:inherit;padding:.65em 1em}button{cursor:pointer}#toggle[data-active="true"]{background:#ae1b30;border-color:#ae1b30}#toggle[data-active="false"]{background:#24683c;border-color:#24683c}#status{font-size:.78rem;margin:0;text-align:center;color:#aaa}.meter{width:46px;height:4px;background:#444;border-radius:3px;overflow:hidden}.meter b{display:block;background:#49c87e;height:100%;width:0}
+</style><body><main class="stage"><video id="loop" autoplay muted loop playsinline preload="metadata" src="espera/Sofia-Bucle.mp4"></video><canvas id="mouth" width="228" height="126" aria-hidden="true"></canvas></main><div class="controls"><select id="source" aria-label="Fuente de audio"><option value="mic">Micrófono</option><option value="tab">Pestaña de Chrome</option><option value="demo">Prueba automática</option></select><button id="toggle" type="button" data-active="false">Iniciar</button><label style="font-size:.8rem;display:flex;gap:5px;align-items:center">Apertura <input id="duration" type="range" min="0.5" max="8" step="0.1" value="5.2" style="width:85px" aria-label="Segundos para apertura completa"><output id="durationLabel">5.2 s</output></label><label style="font-size:.8rem;display:flex;gap:5px;align-items:center">Sensibilidad <select id="sensitivity" aria-label="Sensibilidad del micrófono" style="padding:.3em .5em"><option value="0.025">Media</option><option value="0.04" selected>Baja</option><option value="0.07">Muy baja</option></select></label><div class="meter" aria-hidden="true"><b id="level"></b></div></div><p id="status" role="status">Prueba 12 · Ritmo fijo; el volumen no cambia la apertura. Sin grabación ni envío de audio.</p>
+<script type="module">
+import { advanceMouth, newMouthState, alignmentAt, rms, frameIndex } from './sofia-lab-v12-core.mjs';
+const $=id=>document.getElementById(id),video=$('loop'),canvas=$('mouth'),c=canvas.getContext('2d'),src=$('source'),btn=$('toggle'),level=$('level'),status=$('status');
+let track,atlas,stream,ctx,an,buf,freq,zero,timer,shape=0,shapeState={active:0,pending:0,since:0},levelState={active:0,since:-1000},pose=0,lastTime=0,speechState=newMouthState(),active=false,starting=false,demo=false,lastPose=-1,run=0;
+video.muted=true;
+const ready=Promise.all([fetch('./sofia-track.json').then(r=>{if(!r.ok)throw Error('No se cargó el recorte');return r.json()}),new Promise((resolve,reject)=>{const im=new Image;im.onload=()=>resolve(im);im.onerror=()=>reject(Error('No se cargó la textura de labios'));im.src='./sofia-mouth-v10.png'})]).then(([data,pic])=>{track=data;atlas=pic;canvas.style.width=100*data.w/data.width+'%';canvas.style.height=100*data.h/data.height+'%';});
+const duration=$("duration"), durationLabel=$("durationLabel"), sensitivity=$("sensitivity");duration.addEventListener("input",()=>durationLabel.value=Number(duration.value).toFixed(1)+" s");
+function render(value,shapeValue){
+ const now=performance.now(),dt=lastTime?Math.min(80,Math.max(0,now-lastTime)):40;lastTime=now;pose=advanceMouth(value,speechState,dt,Number(duration.value)*1000,Number(sensitivity.value));const n=frameIndex(pose);
+ const [dx,dy]=alignmentAt(track,video.currentTime);
+ canvas.style.left=100*(track.x+dx)/track.width+'%';canvas.style.top=100*(track.y+dy)/track.height+'%';
+ if(n!==lastPose){c.clearRect(0,0,canvas.width,canvas.height);if(n)c.drawImage(atlas,(n%11)*canvas.width,Math.floor(n/11)*canvas.height,canvas.width,canvas.height,0,0,canvas.width,canvas.height);lastPose=n;}
+ canvas.style.display=n?'block':'none';level.style.width=Math.min(100,Math.round(value*650))+'%';
+}
+function stop(message='Prueba 12 · Ritmo fijo; el volumen no cambia la apertura. Sin grabación ni envío de audio.'){run++;active=false;starting=false;clearInterval(timer);timer=null;const s=stream;stream=null;s?.getTracks().forEach(t=>t.stop());const old=ctx;ctx=null;old?.close().catch(()=>{});an=null;buf=null;freq=null;zero=null;demo=false;shape=0;shapeState={active:0,pending:0,since:0};levelState={active:0,since:-1000};pose=0;lastTime=0;speechState=newMouthState();lastPose=-1;canvas.style.display='none';level.style.width='0';btn.dataset.active='false';btn.textContent='Iniciar';btn.disabled=false;src.disabled=false;status.textContent=message;}
+async function start(){
+ if(active||starting)return;
+ const id=++run;starting=true;btn.disabled=true;src.disabled=true;status.textContent='Preparando…';
+ try{
+ const mode=src.value;await ready;if(id!==run)return;await video.play();if(id!==run)return;
+ if(mode!=='demo'){
+  let s;
+  if(!isSecureContext||!navigator.mediaDevices)throw Error('Abre esta prueba en HTTPS o localhost.');
+  if(mode==='mic')s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
+  else {s=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',systemAudio:'exclude'});}
+  if(id!==run){s.getTracks().forEach(t=>t.stop());return;} stream=s;
+  const audio=s.getAudioTracks()[0];if(!audio)throw Error('Comparte la pestaña con audio.');
+  if(mode==='tab'&&(s.getVideoTracks()[0]?.getSettings().displaySurface!=='browser'||audio.getSettings().suppressLocalAudioPlayback===true))throw Error('Selecciona una pestaña de Chrome y conserva el audio original.');
+  s.getTracks().forEach(t=>t.addEventListener('ended',()=>{if(id===run)stop('Captura finalizada.');},{once:true}));
+  ctx=new AudioContext();await ctx.resume();if(id!==run)return;
+  an=ctx.createAnalyser();an.fftSize=1024;buf=new Float32Array(an.fftSize);freq=new Float32Array(an.frequencyBinCount);an.smoothingTimeConstant=.45;
+  ctx.createMediaStreamSource(new MediaStream([audio])).connect(an);zero=ctx.createGain();zero.gain.value=0;an.connect(zero);zero.connect(ctx.destination);
+ }else demo=true;
+ active=true;starting=false;btn.disabled=false;btn.dataset.active='true';btn.textContent='Detener';status.textContent=mode==='demo'?'Demostración visual sin micrófono.':mode==='mic'?'Habla: Sofía reacciona a tu micrófono. Audio no se reproduce ni se envía.':'Voz directa de la otra pestaña. Audio no se reenvía.';
+ const born=performance.now();timer=setInterval(()=>{let value=0;if(demo){const t=(performance.now()-born)/1000;value=t%20<14?.09:0;shape=0;}else {an.getFloatTimeDomainData(buf);value=rms(buf);shape=0}render(value,shape);},40);
+ }catch(e){if(id===run)stop(e.message||'No se pudo iniciar.')}
+}
+btn.onclick=()=>active?stop():start();window.addEventListener('pagehide',()=>stop());video.addEventListener('error',()=>stop('No se pudo reproducir el bucle original.'));
+</script></body></html>

@@ -1,0 +1,6 @@
+export function rms(samples){let sq=0;for(let i=0;i<samples.length;i++)sq+=samples[i]*samples[i];return Math.sqrt(sq/(samples.length||1))}
+export function alignmentAt(track,time){const pos=(Math.max(0,time)*track.fps)%track.offset.length;const i=Math.floor(pos),a=track.offset[i],b=track.offset[(i+1)%track.offset.length],f=pos-i;return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}
+// Slow phrase-level envelope: do not follow the tiny fluctuations between syllables.
+export function speechEnvelope(value,state,dt){dt=Math.min(80,Math.max(0,dt));const target=Math.min(1,Math.max(0,(value-.012)/.085));if(target>.13){state.hold=600;state.peak=Math.max(state.peak*.97,target);}else{state.hold=Math.max(0,state.hold-dt);if(state.hold===0)state.peak*=Math.exp(-dt/550);}const desired=state.hold>0?state.peak:0;const tau=desired>state.value?350:900;state.value+=(desired-state.value)*(1-Math.exp(-dt/tau));if(state.hold===0&&state.value<.012)state.value=0;return state.value;}
+export function advanceMouth(target,previous,dt,openTime=5200){const d=Math.min(80,Math.max(0,dt));const duration=Math.max(500,Math.min(8000,openTime))*(target>previous?1:.84375);const movement=d/duration;return Math.max(0,Math.min(1,previous+Math.max(-movement,Math.min(movement,target-previous))));}
+export function frameIndex(p){return Math.max(0,Math.min(32,Math.round(p*32)))}

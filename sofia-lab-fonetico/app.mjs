@@ -1,6 +1,6 @@
 import {HeadAudio} from './modules/headaudio.mjs';
 import {loadNet} from './es-net.mjs';
-import {makeRenderer} from './renderer.mjs';
+import {makeRenderer} from './renderer.mjs?v=2';
 const canvas=document.querySelector('#face'), status=document.querySelector('#message');
 const poses=[], names=Array.from({length:12},(_,i)=>String(i).padStart(2,'0'));let modelName='es-net-mix.bin';
 const shapeMap={viseme_aa:6,viseme_E:8,viseme_I:9,viseme_O:4,viseme_U:2,viseme_PP:0,viseme_SS:9,viseme_TH:1,viseme_DD:1,viseme_FF:5,viseme_kk:11,viseme_nn:1,viseme_RR:1,viseme_CH:3,viseme_sil:0};

@@ -1,4 +1,4 @@
-import {makeCanvasRenderer} from './canvas-renderer.mjs';
+import {makeCanvasRenderer} from './canvas-renderer.mjs?v=2';
 export async function makeRenderer(canvas,poses){
  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return makeCanvasRenderer(canvas,poses);
  const vs=`#version 300 es\nin vec2 a;out vec2 uv;void main(){gl_Position=vec4(a,0,1);uv=vec2(a.x*.5+.5,.5-a.y*.5);}`;

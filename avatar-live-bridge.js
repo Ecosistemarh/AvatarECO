@@ -94,9 +94,28 @@ class EcoLiveBridge{
   if(!this.media.getVideoTracks().length||!this.media.getAudioTracks().length)throw Error('LiveKit no entregó ambas pistas');
   this.send('media_ready',{ok:true});
  }
- attach(video){if(this.closed)throw Error('Sesión cerrada');this.outputVideo=video;let media=this.media;const track=this.media.getAudioTracks()[0];
+ async attach(video){if(this.closed)throw Error('Sesión cerrada');this.outputVideo=video;let media=this.media;const track=this.media.getAudioTracks()[0];
   // UniECO conserva ambas pistas remotas y sus reemplazos en el mismo reproductor.
-  if(this.mode!=='unieco'&&track&&this.ctx?.state==='running'){if(this.gainTrack!==track){for(const n of this.gainNodes||[])try{n.disconnect();}catch{};const source=this.ctx.createMediaStreamSource(new MediaStream([track])),gain=this.ctx.createGain(),compressor=this.ctx.createDynamicsCompressor(),dest=this.ctx.createMediaStreamDestination();gain.gain.value=1.8;compressor.threshold.value=-5;compressor.knee.value=3;compressor.ratio.value=16;compressor.attack.value=.003;compressor.release.value=.12;source.connect(gain);gain.connect(compressor);compressor.connect(dest);this.gainNodes=[source,gain,compressor];this.gainTrack=track;this.gainStream=dest.stream;}media=new MediaStream([...this.media.getVideoTracks(),...this.gainStream.getAudioTracks()]);}video.srcObject=media;video.playsInline=true;video.setAttribute('playsinline','');return Promise.resolve();}
+  if(this.mode==='event'){
+   // Una sola salida de nivel fijo para todo el evento. Nunca alternar pista cruda/procesada.
+   if(!track||!this.ctx)throw Error('La salida de audio del evento aún no está disponible');
+   if(this.ctx.state!=='running')await this.ctx.resume();
+   if(this.closed||this.ctx.state!=='running')throw Error('Activa el sonido del navegador');
+   if(this.gainTrack!==track||this.gainContext!==this.ctx){
+    for(const n of this.gainNodes||[])try{n.disconnect();}catch{}
+    for(const t of this.gainStream?.getTracks()||[])t.stop();
+    const source=this.ctx.createMediaStreamSource(new MediaStream([track])),gain=this.ctx.createGain(),compressor=this.ctx.createDynamicsCompressor(),guard=this.ctx.createWaveShaper(),dest=this.ctx.createMediaStreamDestination();
+    // Conserva la ganancia nominal; compresión suave de picos, sin ajuste automático por escena.
+    gain.gain.value=1.8;compressor.threshold.value=-9;compressor.knee.value=8;compressor.ratio.value=4;compressor.attack.value=.004;compressor.release.value=.18;
+    const curve=new Float32Array(1025);for(let i=0;i<curve.length;i++){const x=2*i/(curve.length-1)-1,q=Math.abs(x);curve[i]=Math.sign(x)*(q<=.8?q:.8+.16*Math.tanh((q-.8)/.16));}guard.curve=curve;guard.oversample='none';
+    source.connect(gain);gain.connect(compressor);compressor.connect(guard);guard.connect(dest);
+    this.gainNodes=[source,gain,compressor,guard];this.gainTrack=track;this.gainContext=this.ctx;this.gainStream=dest.stream;
+   }
+   this.outputProfile='nivel fijo';
+   const output=[...this.media.getVideoTracks(),...this.gainStream.getAudioTracks()];
+   const present=video.srcObject?.getTracks?.()||[];if(present.length===output.length&&output.every(t=>present.includes(t)))return Promise.resolve();
+   media=new MediaStream(output);
+  }else if(this.mode!=='unieco'&&track&&this.ctx?.state==='running'){if(this.gainTrack!==track){for(const n of this.gainNodes||[])try{n.disconnect();}catch{};const source=this.ctx.createMediaStreamSource(new MediaStream([track])),gain=this.ctx.createGain(),compressor=this.ctx.createDynamicsCompressor(),dest=this.ctx.createMediaStreamDestination();gain.gain.value=1.8;compressor.threshold.value=-5;compressor.knee.value=3;compressor.ratio.value=16;compressor.attack.value=.003;compressor.release.value=.12;source.connect(gain);gain.connect(compressor);compressor.connect(dest);this.gainNodes=[source,gain,compressor];this.gainTrack=track;this.gainStream=dest.stream;}media=new MediaStream([...this.media.getVideoTracks(),...this.gainStream.getAudioTracks()]);}video.srcObject=media;video.playsInline=true;video.setAttribute('playsinline','');return Promise.resolve();}
  // GPT-Live needs a running input timeline, even for an opening without a caller.
  makeSilentInput(){
   const dest=this.ctx.createMediaStreamDestination(),source=this.ctx.createConstantSource();
@@ -131,6 +150,10 @@ class EcoLiveBridge{
   if(!warm){
    if(!this.ctx)throw Error('El navegador no admite AudioContext');
    await this.ctx.resume();if(this.ctx.state!=='running')throw Error('Activa el sonido del navegador');
+   if(this.mode==='event'){
+    if(!this.outputVideo)throw Error('La salida de audio del evento aún no está disponible');
+    await this.attach(this.outputVideo); // idempotente, incluso entre locución y diálogo
+   }
   }
   if(this.closed)throw Error('Sesión cerrada');
   const epoch=++this.voiceEpoch, token=this.voiceToken=crypto.randomUUID();this.voiceAbort=new AbortController();this.audioRoute='pending';this.speaking=false;this.audioPending=false;this.suppressed=false;this.lastUser=0;
@@ -170,7 +193,7 @@ class EcoLiveBridge{
   this.audioRoute=d.audioRoute||'browser';if(!warm&&this.audioRoute==='browser')await this.ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
   await pc.setRemoteDescription({type:'answer',sdp:d.sdp});
   await deadline((async()=>{while(valid()&&!started)await sleep(50);if(!valid())throw Error('Intervención cancelada');})(),18000,'GPT-Live no confirmó el inicio');
-  this.emit('connected',{ms:performance.now()-start,negotiationMs:d.negotiationMs,audioRoute:this.audioRoute,expiresAt:d.expiresAt,remainingMs:d.remainingMs});
+  this.emit('connected',{ms:performance.now()-start,negotiationMs:d.negotiationMs,audioRoute:this.audioRoute,...(this.mode==='event'?{outputProfile:this.outputProfile}:{}),expiresAt:d.expiresAt,remainingMs:d.remainingMs});
  }
  async attachInput(stream,ctx){
   const pc=this.pc,slot=this.inputSlot;

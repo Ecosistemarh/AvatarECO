@@ -113,14 +113,14 @@ class EcoLiveBridge{
    }
    this.outputProfile='nivel fijo';
    const output=[...this.media.getVideoTracks(),...this.gainStream.getAudioTracks()];
-   const present=video.srcObject?.getTracks?.()||[];if(this.eventAudioEffective==='openai')video.muted=true;
+   const present=video.srcObject?.getTracks?.()||[];if(this.eventAudioEffective==='openai'||this.eventAuto)video.muted=true;
    if(present.length===output.length&&output.every(t=>present.includes(t)))return Promise.resolve();
    media=new MediaStream(output);
   }else if(this.mode!=='unieco'&&track&&this.ctx?.state==='running'){if(this.gainTrack!==track){for(const n of this.gainNodes||[])try{n.disconnect();}catch{};const source=this.ctx.createMediaStreamSource(new MediaStream([track])),gain=this.ctx.createGain(),compressor=this.ctx.createDynamicsCompressor(),dest=this.ctx.createMediaStreamDestination();gain.gain.value=1.8;compressor.threshold.value=-5;compressor.knee.value=3;compressor.ratio.value=16;compressor.attack.value=.003;compressor.release.value=.12;source.connect(gain);gain.connect(compressor);compressor.connect(dest);this.gainNodes=[source,gain,compressor];this.gainTrack=track;this.gainStream=dest.stream;}media=new MediaStream([...this.media.getVideoTracks(),...this.gainStream.getAudioTracks()]);}video.srcObject=media;video.playsInline=true;video.setAttribute('playsinline','');return Promise.resolve();}
  // Event-only alternate playback. One model session, one avatar feed, one audible route.
  configureEventOutput(route,delay){
   if(this.mode!=='event'||this.pc||this.voiceToken)throw Error('Termina la intervención antes de cambiar el audio');
-  if(!['avatar','openai'].includes(route)||!Number.isFinite(delay)||delay<.4||delay>3.5)throw Error('Ajuste de audio no válido');
+  if(!['avatar','openai','auto'].includes(route)||!Number.isFinite(delay)||delay<.4||delay>3.5)throw Error('Ajuste de audio no válido');
   this.eventAudioSelected=route;this.eventAudioDelay=delay;
  }
  eventAudioStatus(reason='',estimate=null){
@@ -140,7 +140,7 @@ class EcoLiveBridge{
  }
  clearEventOutput(){
   if(this.mode!=='event')return;
-  this.stopEventProbe();this.dropEventDirect();this.eventAudioEffective='off';this.eventAudioSignalAt=null;
+  this.stopEventProbe();this.dropEventDirect();this.dropEventAuto();this.eventAudioEffective='off';this.eventAudioSignalAt=null;
  }
  useEventAvatar(reason){
   if(this.mode!=='event'||this.eventAudioEffective!=='pending')return;
@@ -193,11 +193,66 @@ class EcoLiveBridge{
   if(this.eventAudioEffective==='openai'&&Number.isFinite(this.eventAudioSignalAt)){const estimate=Math.max(0,performance.now()-this.eventAudioSignalAt);this.eventAudioSignalAt=null;this.eventAudioStatus('',estimate);}
  }
  clearEventDelay(){
+  if(this.cutEventAuto())return;
   const d=this.eventDirect;if(this.mode!=='event'||this.eventAudioEffective!=='openai'||!d)return;
   try{
    d.gate.gain.value=0;d.source.disconnect(d.delay);d.delay.disconnect();
    const n=d.ctx.createDelay(4);n.delayTime.value=this.eventAudioDelay||1.8;d.source.connect(n);n.connect(d.gate);d.delay=n;d.gate.gain.value=1;
   }catch(e){this.dropEventDirect();this.emit('voiceError',{reason:'No se pudo limpiar el audio retrasado; intervención detenida.'});}
+ }
+ // Event-only adaptive synchronization. Worklet reference is never a second audible path.
+ async initEventAuto(epoch){
+  if(this.mode!=='event'||this.eventAudioSelected!=='auto')return;
+  this.clearEventOutput();let a=null;
+  try{
+   const ctx=this.ctx,v=this.outputVideo,track=this.gainStream?.getAudioTracks()[0];if(!ctx||!v||!track||ctx.state!=='running'||!ctx.audioWorklet||typeof AudioWorkletNode!=='function')throw Error('Sin motor local compatible');
+   await deadline(ctx.audioWorklet.addModule(new URL('avatar-sync-worklet.js?v=1',document.baseURI)),5000,'Sincronizador local no disponible');
+   if(this.closed||this.voiceEpoch!==epoch)return;
+   const node=new AudioWorkletNode(ctx,'eco-event-sync',{numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'}),ref=ctx.createMediaStreamSource(new MediaStream([track])),gate=ctx.createGain();
+   a=this.eventAuto={epoch,ctx,node,ref,gate,route:null,generation:0,cutPending:false,lastCutAt:-Infinity};gate.gain.value=1;
+   node.port.onmessage=e=>{
+    if(this.eventAuto!==a||this.closed||this.voiceEpoch!==epoch)return;
+    const m=e.data;if(m.generation!==a.generation)return;
+    if(m.type==='cut'){a.cutPending=false;gate.gain.value=1;return;}
+    if(m.type==='waiting'){this.eventAudioEffective='auto-wait';a.route=null;this.eventAudioStatus(m.reason);return;}
+    if(m.type==='route'){
+     a.route=m.route;this.eventAudioEffective=m.route==='openai'?'auto-openai':'auto-avatar';
+     this.eventAudioStatus(m.reason,Number.isFinite(m.lagMs)?m.lagMs:null);
+    }
+   };
+   a.error=()=>{if(this.eventAuto===a){this.dropEventAuto();this.emit('voiceError',{reason:'Se interrumpió el sincronizador local; vuelve a iniciar con Audio LiveAvatar o modo manual.'});}};
+   a.state=()=>{if(this.eventAuto===a&&ctx.state!=='running')a.error();};
+   node.addEventListener('processorerror',a.error);ctx.addEventListener?.('statechange',a.state);
+   ref.connect(node,0,1);node.connect(gate);
+   v.muted=true;gate.connect(ctx.destination);this.eventAudioEffective='auto-wait';this.eventAudioStatus('Comparando audio original con referencia LiveAvatar');
+  }catch(e){
+   this.dropEventAuto();if(this.closed||this.voiceEpoch!==epoch)return;
+   if(this.outputVideo)this.outputVideo.muted=false;this.eventAudioEffective='avatar';this.eventAudioStatus('Sincronía automática no disponible; Audio LiveAvatar');
+  }
+ }
+ receiveEventAutoTrack(track,epoch){
+  const a=this.eventAuto;if(this.mode!=='event'||!a||a.epoch!==epoch||a.track===track)return;
+  if(a.track){this.dropEventAuto();this.emit('voiceError',{reason:'Cambió la pista original durante la sincronización; vuelve a iniciar.'});return;}
+  try{
+   if(track.readyState==='ended')return;
+   a.track=track;a.original=a.ctx.createMediaStreamSource(new MediaStream([track]));a.original.connect(a.node,0,0);
+   a.ended=()=>{if(this.eventAuto!==a)return;if(a.route==='openai'){this.dropEventAuto();this.emit('voiceError',{reason:'Finalizó la pista original durante la locución; vuelve a iniciar.'});}else{try{a.original?.disconnect();}catch{}a.original=null;}};
+   track.addEventListener?.('ended',a.ended,{once:true});
+  }catch(e){try{a.original?.disconnect();}catch{}a.original=null;}
+ }
+ dropEventAuto(){
+  const a=this.eventAuto;this.eventAuto=null;if(!a)return;
+  try{a.gate.gain.value=0;}catch{}
+  try{a.node.port.onmessage=null;a.node.port.postMessage({type:'stop'});}catch{}
+  a.track?.removeEventListener?.('ended',a.ended);a.node.removeEventListener?.('processorerror',a.error);a.ctx.removeEventListener?.('statechange',a.state);
+  for(const n of [a.original,a.ref,a.node,a.gate])try{n?.disconnect();}catch{}
+ }
+ cutEventAuto(){
+  const a=this.eventAuto;if(!a)return false;
+  if(a.cutPending||(!a.route&&performance.now()-a.lastCutAt<350))return true;
+  try{a.gate.gain.value=0;a.route=null;a.cutPending=true;a.lastCutAt=performance.now();a.generation++;a.node.port.postMessage({type:'cut',generation:a.generation});this.eventAudioEffective='auto-wait';this.eventAudioStatus('Audio pendiente descartado; esperando nueva voz');}
+  catch(e){this.dropEventAuto();this.emit('voiceError',{reason:'No se pudo limpiar el audio automático'});}
+  return true;
  }
  // Opt-in only from AvatarECO's independent UniECO presenter, never the classroom.
  configureStandaloneAudio(route,delay){
@@ -350,7 +405,8 @@ class EcoLiveBridge{
   if(this.closed)throw Error('Sesión cerrada');
   const epoch=++this.voiceEpoch, token=this.voiceToken=crypto.randomUUID();this.voiceAbort=new AbortController();this.audioRoute='pending';this.speaking=false;this.audioPending=false;this.suppressed=false;this.lastUser=0;
   const valid=()=>!this.closed&&this.voiceEpoch===epoch;
-  this.initEventOutput(epoch);
+  if(this.mode==='event'&&this.eventAudioSelected==='auto')await this.initEventAuto(epoch);else this.initEventOutput(epoch);
+  if(!valid())throw Error('Intervención cancelada');
   this.initStandaloneAudio(warm,epoch);
   let draft=this.draft;this.draft=null;
   if(draft&&(!!draft.slot!==warm||draft.pc.connectionState==='failed')){draft.pc.close();draft=null}
@@ -368,6 +424,7 @@ class EcoLiveBridge{
   pc.onconnectionstatechange=()=>{if(valid()&&['failed','closed'].includes(pc.connectionState))this.emit('voiceError',{reason:'WebRTC GPT-Live desconectado'});};
   pc.ontrack=e=>{if(!valid()||e.track.kind!=='audio')return;
    this.eventOriginalTrack(e.track,epoch); // listen locally only; never duplicate the avatar transport
+   this.receiveEventAutoTrack(e.track,epoch);
    this.receiveStandaloneTrack(e.track,epoch);
    if(this.audioRoute==='browser'){if(warm&&!this.mic)this.pendingOutput=e.track;else this.capture(e.track);}
   };

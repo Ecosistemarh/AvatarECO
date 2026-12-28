@@ -12,21 +12,25 @@ const freeLogs=new Map();
 let playPending=false, transportEpoch=0;
 let presence=null,presenceTask=null,voiceEnding=false,lastConversation=null;
 let eventAudioRoute='avatar',eventAudioDelay=1.8,eventAudioNotice='Audio LiveAvatar · ruta predeterminada';
-try{const route=localStorage.getItem('AvatarECO.eventAudioRoute'),delay=Number(localStorage.getItem('AvatarECO.eventAudioDelay'));if($('ecoEventAudioRoute')&&route==='openai')eventAudioRoute=route;if(delay>=.4&&delay<=3.5)eventAudioDelay=delay;}catch{}
+try{const route=localStorage.getItem('AvatarECO.eventAudioRoute'),delay=Number(localStorage.getItem('AvatarECO.eventAudioDelay'));if($('ecoEventAudioRoute')&&['openai','auto'].includes(route))eventAudioRoute=route;if(delay>=.4&&delay<=3.5)eventAudioDelay=delay;}catch{}
 function updateEventAudioControls(){
  const route=$('ecoEventAudioRoute'),delay=$('ecoEventAudioDelay'),desc=$('ecoEventAudioStatus');if(!route||!delay||!desc)return;
  const blocked=!!(activeId||playPending||voiceEnding||presenceTask||live?.session?.pc);route.value=eventAudioRoute;route.disabled=blocked;delay.disabled=blocked||eventAudioRoute!=='openai';if(document.activeElement!==delay)delay.value=String(eventAudioDelay);
  const notice=eventAudioNotice+(blocked?' · Cambiar después de Stop.':'');if(desc.textContent!==notice)desc.textContent=notice;
 }
-function eventAudioNoticeForSelection(){eventAudioNotice=eventAudioRoute==='openai'?'Voz directa OpenAI · retraso '+eventAudioDelay.toFixed(1)+' s · respaldo LiveAvatar si no hay señal confirmada':'Audio LiveAvatar · ruta predeterminada';}
+function eventAudioNoticeForSelection(){eventAudioNotice=eventAudioRoute==='auto'?'Voz directa OpenAI automática · comparación local con LiveAvatar · respaldo si no coincide':eventAudioRoute==='openai'?'Voz directa OpenAI · retraso '+eventAudioDelay.toFixed(1)+' s · respaldo LiveAvatar si no hay señal confirmada':'Audio LiveAvatar · ruta predeterminada';}
 function setEventAudioFromControls(){
  if(activeId||playPending||voiceEnding||presenceTask||live?.session?.pc){updateEventAudioControls();return;}
- const route=$('ecoEventAudioRoute'),delay=$('ecoEventAudioDelay');eventAudioRoute=route?.value==='openai'?'openai':'avatar';const d=Number(delay?.value);if(Number.isFinite(d)&&d>=.4&&d<=3.5)eventAudioDelay=Math.round(d*10)/10;
+ const route=$('ecoEventAudioRoute'),delay=$('ecoEventAudioDelay');eventAudioRoute=['openai','auto'].includes(route?.value)?route.value:'avatar';const d=Number(delay?.value);if(Number.isFinite(d)&&d>=.4&&d<=3.5)eventAudioDelay=Math.round(d*10)/10;
  try{localStorage.setItem('AvatarECO.eventAudioRoute',eventAudioRoute);localStorage.setItem('AvatarECO.eventAudioDelay',String(eventAudioDelay));}catch{}
  eventAudioNoticeForSelection();updateEventAudioControls();
 }
 function receiveEventAudioStatus(d){
- if(d.effective==='openai')eventAudioNotice='Voz directa OpenAI · '+Number(d.delay).toFixed(1)+' s de retraso'+(Number.isFinite(d.estimate)?' · Aviso de inicio avatar '+(d.estimate/1000).toFixed(2)+' s (aprox., no movimiento medido)':'');
+ if(d.selected==='auto'){
+  if(d.effective==='auto-openai')eventAudioNotice=Number.isFinite(d.estimate)?'Voz directa automática · diferencia de audio medida '+(d.estimate/1000).toFixed(2)+' s (no imagen)':'Voz original de respaldo · '+(d.reason||'Sin sincronía comprobada');
+  else if(d.effective==='auto-avatar'||d.effective==='avatar')eventAudioNotice='Audio LiveAvatar · respaldo automático: '+(d.reason||'Coincidencia no confirmada');
+  else eventAudioNotice='Automática · '+(d.reason||'Esperando audio de referencia');
+ }else if(d.effective==='openai')eventAudioNotice='Voz directa OpenAI · '+Number(d.delay).toFixed(1)+' s de retraso'+(Number.isFinite(d.estimate)?' · Aviso de inicio avatar '+(d.estimate/1000).toFixed(2)+' s (aprox., no movimiento medido)':'');
  else if(d.effective==='pending')eventAudioNotice='Voz directa OpenAI · comprobación de señal';
  else if(d.selected==='openai'&&d.reason)eventAudioNotice='Audio LiveAvatar · respaldo para esta intervención: '+d.reason;
  else eventAudioNotice='Audio LiveAvatar · ruta predeterminada';

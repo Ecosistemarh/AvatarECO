@@ -1,6 +1,6 @@
 import {HeadAudio} from './modules/headaudio.mjs';
 import {loadNet} from './es-net.mjs?v=5';
-import {makeRenderer} from './renderer.mjs?v=5';
+import {makeRenderer} from './renderer.mjs?v=6';
 const canvas=document.querySelector('#face'), status=document.querySelector('#message');
 const poses=[], names=Array.from({length:12},(_,i)=>String(i).padStart(2,'0'));let modelName='es-net-mix.bin';
 const shapeMap={viseme_aa:6,viseme_E:8,viseme_I:9,viseme_O:4,viseme_U:2,viseme_PP:0,viseme_SS:9,viseme_TH:1,viseme_DD:1,viseme_FF:5,viseme_kk:11,viseme_nn:1,viseme_RR:1,viseme_CH:3,viseme_sil:0};
@@ -8,9 +8,9 @@ let current=0,transition=null,desired=0,candidate=0,candidateAt=0,speaking=false
 const transitionMs=125,minCandidateMs=35,minHoldMs=25;
 function loop(now){if(telemetry){telemetry.raf++;if(lastTick)telemetry.deltas.push(now-lastTick);}lastTick=now;
  if(!speaking){if(now-lastSpeech>120)desired=0;}else if(candidate!==desired&&now-candidateAt>=minCandidateMs)desired=candidate;
- if(transition){const t=Math.min(1,(now-transition.start)/transitionMs);if(t>=1){current=transition.to;transition=null;lastEnd=now;if(renderer?.render(current,current,0)&&telemetry)telemetry.frames++;if(telemetry)telemetry.events.push({t:now-telemetry.start,frame:current});}else if(renderer?.render(transition.from,transition.to,t)&&telemetry)telemetry.frames++;}
+ if(transition){const t=Math.min(1,(now-transition.start)/transitionMs);if(t>=1){current=transition.to;transition=null;lastEnd=now;if(renderer?.render(current,current,0,speaking)&&telemetry)telemetry.frames++;if(telemetry)telemetry.events.push({t:now-telemetry.start,frame:current});}else if(renderer?.render(transition.from,transition.to,t,speaking)&&telemetry)telemetry.frames++;}
  else if(desired!==current&&now-lastEnd>minHoldMs){transition={from:current,to:desired,start:now};if(telemetry)telemetry.moves.push({t:now-telemetry.start,from:current,to:desired});}
- else if(renderer?.render(current,current,0)&&telemetry)telemetry.frames++;
+ else if(renderer?.render(current,current,0,speaking)&&telemetry)telemetry.frames++;
  requestAnimationFrame(loop);
 }
 async function init(){await Promise.all(names.map(async(n,i)=>{const img=new Image();img.src=`poses/${n}.webp?v=5`;await img.decode();poses[i]=img}));renderer=await makeRenderer(canvas,poses);status.textContent='Listo';for(const id of ['mic','file','sample'])document.querySelector('#'+id).disabled=false;requestAnimationFrame(loop);}

@@ -1,0 +1,4 @@
+export function rms(samples){let sq=0;for(let i=0;i<samples.length;i++)sq+=samples[i]*samples[i];return Math.sqrt(sq/(samples.length||1))}
+export function alignmentAt(track,time){const pos=(Math.max(0,time)*track.fps)%track.offset.length;const i=Math.floor(pos),a=track.offset[i],b=track.offset[(i+1)%track.offset.length],f=pos-i;return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}
+export function advanceMouth(value,previous,dt,openTime=2600){const target=Math.min(1,Math.max(0,(value-.010)/.09));const d=Math.min(80,Math.max(0,dt));const duration=Math.max(500,Math.min(4000,openTime))*(target>previous?1:.84375);const movement=d/duration;return Math.max(0,Math.min(1,previous+Math.max(-movement,Math.min(movement,target-previous))));}
+export function frameIndex(p){return Math.max(0,Math.min(32,Math.round(p*32)))}

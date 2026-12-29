@@ -99,9 +99,22 @@ function mouthTarget(r){return clamp((r-.008)/.075)}
 function smooth(now,target,dt){return now+(target-now)*(1-Math.exp(-dt/(target>now?60:100)))}
 function wavePath(t,level,i){const points=[];for(let x=488;x<=1184;x+=6){const u=(x-836)/348,env=Math.exp(-3.2*u*u)*Math.sqrt(1-Math.min(1,Math.abs(u))),phase=t+i*.95;const y=746+(15+39*level)*(1-i*.14)*env*(.72*Math.sin(u*16-phase)+.28*Math.sin(u*31+phase*.6));points.push(x+' '+y.toFixed(2))}return 'M488 746 L'+points.join(' L')+' L1184 746 Z'}
 function shape(a){return {mouth:`M824 239 Q846 ${246-4*a} 872 235 Q848 ${252+46*a} 824 239Z`,tongue:`M837 ${248+14*a} Q846 ${246+9*a} 858 ${248+14*a} Q847 ${252+18*a} 837 ${248+14*a}Z`,opacity:Math.min(1,a*8),tongueOpacity:Math.max(0,a-.26)*.85}}
-function newGesture(){return {last:0,peak:0,impulse:0,dir:1,cooldown:0,lean:0,phase:0}}
-function gestureStep(g,target,level,dt){g.cooldown=Math.max(0,g.cooldown-dt);g.peak=Math.max(target,g.peak*Math.exp(-dt/170));if(target>.14&&target-g.last>.09&&g.cooldown===0){g.dir=-g.dir;g.impulse=Math.min(1,.24+target*.76);g.cooldown=150}g.last=target;g.impulse*=Math.exp(-dt/210);const desired=g.dir*(level*.45+g.impulse*.75);g.lean=smooth(g.lean,desired,dt);g.phase+=dt/1000*(.8+level*2.6);return g}
-function pose(g,t,level){const sec=t/1000;const x=Math.sin(sec*.82)*2.4+g.lean*20,y=-Math.sin(sec*1.35)*3.2-level*8-g.impulse*7,rotate=Math.sin(sec*.85)*.35+g.lean*1.9,flex=g.lean*3.2+Math.sin(g.phase)*level*.55;return {body:`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${rotate.toFixed(2)} 836 615)`,flex:`rotate(${flex.toFixed(2)} 836 530)`}}
+function newGesture(){return {envelope:0,lean:0,velocity:0,dir:1,active:false,heard:0,quiet:0}}
+function gestureStep(g,target,level,dt){
+ // Cuerpo desacoplado de labios: envelope de frase, no de sílaba. Ataque 560 ms,
+ // caída 850 ms; una pausa de 520 ms marca el siguiente gesto.
+ g.envelope+=(target-g.envelope)*(1-Math.exp(-dt/(target>g.envelope?560:850)));
+ if(target>.10){g.heard=Math.min(250,g.heard+dt);g.quiet=0;if(!g.active&&g.heard>=120){g.active=true;g.dir=-g.dir}}else{g.heard=Math.max(0,g.heard-dt);g.quiet+=dt;if(g.quiet>=520)g.active=false}
+ const desired=(g.active?g.dir:0)*Math.min(.7,g.envelope*.92);
+ // Freno suave con velocidad y aceleración máximas; evita sacudidas al variar la voz.
+ const error=desired-g.lean, vmax=.00085, accel=.0000024;
+ const targetV=Math.sign(error)*Math.min(vmax,Math.sqrt(2*accel*Math.abs(error)));
+ g.velocity+=clamp(targetV-g.velocity,-accel*dt,accel*dt);
+ const next=g.lean+g.velocity*dt;
+ g.lean=next;
+ return g
+}
+function pose(g,t,level){const sec=t/1000;const x=Math.sin(sec*.52)*2.4+g.lean*20,y=-Math.sin(sec*.82)*3.2-g.envelope*9,rotate=Math.sin(sec*.54)*.35+g.lean*1.9,flex=g.lean*3.2;return {body:`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${rotate.toFixed(2)} 836 615)`,flex:`rotate(${flex.toFixed(2)} 836 530)`}}
 
 const bottleEl=id=>$('anim-'+id);const reduceBottleMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let bottleFrameId=0,bottleSelected=false,bottleTarget=0,bottleLevel=0,bottlePrev=0,bottlePhase=0,bottleBlinkAt=0,bottleGesture=newGesture();

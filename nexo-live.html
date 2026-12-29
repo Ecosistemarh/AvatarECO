@@ -141,7 +141,7 @@ main.production{background:#f7f5f3}
 .projection-mode .screen.animated{--walk-start:-1200px;visibility:hidden;opacity:1;transform:none;transition:visibility 0s linear 1.08s;background:#fff}
 .projection-mode .screen.animated .animated-visual svg{overflow:visible}
 .projection-mode.projection-visible .screen.animated{visibility:visible;opacity:1;transform:none;transition:none}
-.projection-mode .screen.animated #anim-entrant{transform:translateX(var(--walk-start))}
+.projection-mode .screen.animated #anim-entrant{transform-box:fill-box;transform-origin:center center;transform:translateX(var(--walk-start))}
 .projection-mode.projection-visible .screen.animated #anim-entrant{animation:nexoWalkIn 1.08s ease-in-out both}
 .projection-mode.projection-exiting .screen.animated #anim-entrant{animation:nexoWalkOut 1.08s ease-in-out both}
 .projection-mode .screen.animated #anim-caption,.projection-mode .screen.animated #anim-waveLayer{opacity:0;transition:opacity .35s ease}
@@ -151,22 +151,22 @@ main.production{background:#f7f5f3}
 .projection-mode.projection-emergency .screen.animated #anim-caption,.projection-mode.projection-emergency .screen.animated #anim-waveLayer{opacity:0!important;transition:none!important}
 @media(orientation:portrait){.projection-mode .screen.animated{--walk-start:-630px}}
 @keyframes nexoWalkIn{
- 0%{transform:translate(var(--walk-start),0)}
- 18%{transform:translate(calc(var(--walk-start)*.80),-8px)}
- 35%{transform:translate(calc(var(--walk-start)*.63),0)}
- 52%{transform:translate(calc(var(--walk-start)*.44),-8px)}
- 69%{transform:translate(calc(var(--walk-start)*.26),0)}
- 86%{transform:translate(calc(var(--walk-start)*.08),-5px)}
- 100%{transform:translate(0,0)}
+ 0%{transform:translate(var(--walk-start),0) perspective(1200px) rotateY(14deg)}
+ 18%{transform:translate(calc(var(--walk-start)*.80),-8px) perspective(1200px) rotateY(14deg)}
+ 35%{transform:translate(calc(var(--walk-start)*.63),0) perspective(1200px) rotateY(14deg)}
+ 52%{transform:translate(calc(var(--walk-start)*.44),-8px) perspective(1200px) rotateY(13deg)}
+ 69%{transform:translate(calc(var(--walk-start)*.26),0) perspective(1200px) rotateY(10deg)}
+ 86%{transform:translate(calc(var(--walk-start)*.08),-5px) perspective(1200px) rotateY(5deg)}
+ 100%{transform:translate(0,0) perspective(1200px) rotateY(0deg)}
 }
 @keyframes nexoWalkOut{
- 0%{transform:translate(0,0)}
- 14%{transform:translate(calc(var(--walk-start)*.08),-5px)}
- 31%{transform:translate(calc(var(--walk-start)*.26),0)}
- 48%{transform:translate(calc(var(--walk-start)*.44),-8px)}
- 65%{transform:translate(calc(var(--walk-start)*.63),0)}
- 82%{transform:translate(calc(var(--walk-start)*.80),-8px)}
- 100%{transform:translate(var(--walk-start),0)}
+ 0%{transform:translate(0,0) perspective(1200px) rotateY(0deg)}
+ 14%{transform:translate(calc(var(--walk-start)*.08),-5px) perspective(1200px) rotateY(-5deg)}
+ 31%{transform:translate(calc(var(--walk-start)*.26),0) perspective(1200px) rotateY(-10deg)}
+ 48%{transform:translate(calc(var(--walk-start)*.44),-8px) perspective(1200px) rotateY(-13deg)}
+ 65%{transform:translate(calc(var(--walk-start)*.63),0) perspective(1200px) rotateY(-14deg)}
+ 82%{transform:translate(calc(var(--walk-start)*.80),-8px) perspective(1200px) rotateY(-14deg)}
+ 100%{transform:translate(var(--walk-start),0) perspective(1200px) rotateY(-14deg)}
 }
 @media(prefers-reduced-motion:reduce){
  .projection-mode .screen.animated,.projection-mode.projection-visible .screen.animated{transition:none}
@@ -311,7 +311,7 @@ async function start(){if(s||(!projectionMode&&$('presentation').classList.conta
 btn.addEventListener('click',()=>{if(s)stop(s);else void start()});
 window.addEventListener('pagehide',()=>{selectAnimated(false);if(s)stop(s)});window.addEventListener('pageshow',()=>{if(character.value==='animado'&&!bottleSelected)selectAnimated(true)});
 
-const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-2', PROJECTION_BUILD='20261229-walk-white-2';
+const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-3', PROJECTION_BUILD='20261229-walk-turn-3';
 const PING_MS=160, LOST_MS=2400, PEER_TTL=3200;
 function validSession(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function makeSession(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')}

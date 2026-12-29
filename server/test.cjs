@@ -126,6 +126,32 @@ test('AvatarECO institucional separa eventos, legado y Santa sin iniciar proveed
  }
 });
 
+test('GOCSA usa la misma dirección vocal en locución y diálogo, sin cambiar motor ni otros orígenes',async t=>{
+ const uuid=require('node:crypto').randomUUID,eco='https://ecosistemarh.github.io',legacy='https://ascenzotech.github.io';
+ const old=process.env,local=global.fetch;
+ process.env={...old,OPENAI_API_KEY:uuid(),LIVEAVATAR_API_KEY:uuid(),AVATAR_ECO_ID:uuid(),ECO_MIS_CURSOS_AVATAR_ID:uuid(),OPENAI_LIVE_VOICE:'marin'};
+ let sent;global.fetch=async (u,o)=>{sent=JSON.parse(o.body).session;return {ok:false,status:503}};
+ t.after(()=>{global.fetch=local;process.env=old});
+ const post=(path,body,Origin)=>local(url+'/api/live/'+path,{method:'POST',headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const opening='Buenos días.\n¿Qué aprendimos?';
+ const take=async(Origin,scripted,withOpening=true)=>{
+  const response=await post('prepare',{mode:'event'},Origin);assert.equal(response.status,201);const {handle}=await response.json();
+  const item=active.get(handle);item.avatar={ready:true,setVoiceToken(){},close(){}};
+  try{sent=undefined;const r=await post('start',{handle,sdp:'v=0\r\nm=audio',opening:withOpening?opening:'',scripted,instructions:'Contexto de prueba: energía media-alta; adapta la energía al interlocutor.'},Origin);assert.equal(r.status,502);assert.ok(sent);return sent}
+  finally{await require('./server.cjs').stop(handle)}
+ };
+ const speech=await take(eco,true),dialogue=await take(eco,false),noOpening=await take(eco,false,false),oldLegacy=await take(legacy,true);
+ const spoken=x=>x.input[0].content[0].text;
+ const common=spoken(speech).split('\n')[0];
+ assert.match(common,/Identidad vocal fija de Sofía/);assert.match(common,/prevalece sobre descripciones de energía/);assert.equal(spoken(dialogue).split('\n')[0],common);
+ assert.ok(speech.instructions.includes(common)&&dialogue.instructions.includes(common)&&noOpening.instructions.includes(common));
+ assert.match(speech.instructions,/micrófono está cerrado/);assert.match(dialogue.instructions,/Escucha con atención/);
+ assert.equal(spoken(speech).split('GUION:\n')[1],opening);assert.equal(spoken(dialogue).split('APERTURA:\n')[1],opening);
+ assert.doesNotMatch(spoken(speech),/ritmo dinámico/);assert.doesNotMatch(spoken(dialogue),/ritmo dinámico/);assert.equal(noOpening.input,undefined);
+ for(const x of [speech,dialogue,noOpening,oldLegacy]){assert.equal(x.model,'gpt-live-1.1');assert.deepEqual(x.audio,{output:{voice:'marin'}});assert.equal(x.store,false)}
+ assert.doesNotMatch(oldLegacy.instructions,/Identidad vocal fija de Sofía/);assert.match(spoken(oldLegacy),/ritmo dinámico/);
+});
+
 test('UniECO admite solo origen institucional sin contraseña, sin apertura ni guion del cliente',async t=>{
  const uuid=require('node:crypto').randomUUID,origin='https://ecosistemarh.github.io';
  const old=process.env,local=global.fetch;

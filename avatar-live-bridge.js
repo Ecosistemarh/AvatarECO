@@ -27,12 +27,13 @@ class EcoLiveBridge{
    if(this.base!==official)throw Error('Destino no autorizado');
   }
   if(this.mode==='unieco')this.uniRequested=true;
+  if(this.mode==='event'&&this.requireEventClose)this.eventPrepareRequested=true;
   const start=performance.now();
   let d;
   try{d=await post(this.base,'/api/live/prepare',options,this.abort.signal)}
   catch(e){if(e.briefRejected)this.uniRequested=false;throw e}
   this.briefReady=d.briefReady===true;
-  this.handle=d.handle;if(this.closed&&this.mode==='unieco'){
+  this.handle=d.handle;this.maxSessionSeconds=d.maxSessionSeconds;if(this.closed&&this.mode==='event'&&this.requireEventClose){this.eventStopConfirmed=false;await this.stopEventConfirmed();throw Error('Preparación cancelada');}if(this.closed&&this.mode==='unieco'){
    const late=await post(this.base,'/api/live/stop',{handle:d.handle},AbortSignal.timeout(18000),true);
    if(late?.closed!==true)throw Error('Cierre remoto no confirmado');
    throw Error('Preparación cancelada');
@@ -42,6 +43,7 @@ class EcoLiveBridge{
   const ws=this.ws=new WebSocket(u);
   if(this.mode==='unieco')this.sdkTask=liveKit().catch(()=>null);
   await deadline(new Promise((resolve,reject)=>{
+   if(this.mode==='event'&&this.requireEventClose)this.eventPrepareReject=reject;
    ws.onmessage=async ev=>{if(this.closed)return;try{const m=JSON.parse(ev.data);
     if(m.type==='avatar_media'){await this.connectRoom(m);return;}
     if(m.type==='avatar_ready'){this.ready=true;this.emit('prepared',{ms:performance.now()-start});resolve();return;}
@@ -75,7 +77,7 @@ class EcoLiveBridge{
    }catch(e){reject(e);this.fail(e);}};
    ws.onclose=()=>{if(!this.closed){const e=Error('Conexión audiovisual cerrada');reject(e);this.fail(e);}};
    ws.onerror=()=>{const e=Error('Error en canal audiovisual');reject(e);this.fail(e);};
-  }),65000,'LiveAvatar no confirmó preparación');
+  }),65000,'LiveAvatar no confirmó preparación').finally(()=>{this.eventPrepareReject=null;});
   return this;
  }
  async connectRoom(m){
@@ -491,7 +493,28 @@ class EcoLiveBridge{
   this.source=this.pcm=this.zero=null;this.audioRoute='pending';this.speaking=false;this.playingId=null;this.audioPending=false;this.suppressed=false;
   if(!localOnly&&this.handle&&token)await post(this.base,'/api/live/voice-stop',{handle:this.handle,voiceToken:token},AbortSignal.timeout(14000));
  }
+ async stopEventConfirmed(){
+  if(this.mode!=='event')throw Error('Confirmación reservada al evento');
+  if(this.eventStopConfirmed)return true;
+  if(this.eventStopTask)return this.eventStopTask;
+  this.closed=true;this.abort.abort();this.eventPrepareReject?.(Error('Preparación cancelada'));this.silenceOutput();
+  this.eventStopTask=(async()=>{
+   try{
+    await this.stopVoice({localOnly:true});
+    if(!this.handle){if(this.ws)throw Error('No se confirmó el handle remoto');this.eventStopConfirmed=true;return true;}
+    const r=await post(this.base,'/api/live/stop',{handle:this.handle,confirmEventClose:true},AbortSignal.timeout(40000));
+    if(r?.closed!==true||r?.confirmedEventClose!==true)throw Error('Cierre LiveAvatar no confirmado');
+    this.eventStopConfirmed=true;return true;
+   }finally{
+    for(const n of this.gainNodes||[])try{n?.disconnect();}catch{}
+    for(const t of this.gainStream?.getTracks()||[])t.stop();
+    try{this.ws?.close();}catch{}try{await this.room?.disconnect();}catch{}
+    this.eventStopTask=null;
+   }
+  })();return this.eventStopTask;
+ }
  async stop(){
+  if(this.mode==='event'&&this.requireEventClose)return this.stopEventConfirmed();
   if(this.mode==='unieco'){
    if(this.uniStopTask)return this.uniStopTask;
    this.closed=true;this.abort.abort();this.silenceOutput();

@@ -255,7 +255,7 @@ main.production{background:#f7f5f3}
 const projectionMode=new URLSearchParams(location.search).get('projection')==='1';
 const $=id=>document.getElementById(id), btn=$('toggle'), state=$('status'), screen=$('screen'), character=$('character');
 /* Renderer original 3D, lazy: never instantiate in operator console or other modes. */
-let threeRenderer=null,threeFrame=0,threeTarget=0,threeLevel=0,threeGesture=null,threePrev=0,threePhase=0,threeWalk=null,threeVisible=false,threeError=false,threeHideDeadline=0,threeReason='';
+let threeRenderer=null,threeFrame=0,threeTarget=0,threeLevel=0,threeMouth=0,threeMouthGoal=0,threeUrgent=false,threeGesture=null,threePrev=0,threePhase=0,threeWalk=null,threeVisible=false,threeError=false,threeHideDeadline=0,threeReason='';
 function makeThree(onTexture){
 const canvas=$('threeCanvas');let gl;try{gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:false,powerPreference:'low-power'})}catch{throw Object.assign(Error('WebGL no disponible'),{code:'NO_WEBGL'})}
 if(!gl)throw Object.assign(Error('WebGL no disponible'),{code:'NO_WEBGL'});
@@ -266,7 +266,7 @@ attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aMorph;attribute 
 void main(){vec3 q=mix(aPosition,aMorph,uMouth);vec4 world=uModel*vec4(q,1.);p=world.xyz;n=normalize(mat3(uModel)*aNormal);uv=aUV;gl_Position=uMVP*vec4(q,1.);}`;
 const fs=`
 precision mediump float;varying vec3 n,p;varying vec2 uv;uniform vec3 uColor;uniform sampler2D uTexture;uniform int uKind;uniform float uGloss,uAlpha;
-void main(){if(uKind==2){float r=length((uv-.5)*2.);float a=.19*(1.-smoothstep(.05,1.,r));gl_FragColor=vec4(.59,.55,.53,a);return;}vec4 tex=uKind==1?texture2D(uTexture,uv):vec4(uColor,1.);if(tex.a<.015)discard;
+void main(){if(uKind==2){float r=length((uv-.5)*2.);float a=.30*(1.-smoothstep(.05,1.,r));gl_FragColor=vec4(.52,.49,.47,a);return;}vec4 tex=uKind==1?texture2D(uTexture,uv):vec4(uColor,1.);if(tex.a<.015)discard;
 vec3 normal=normalize(n);vec3 key=normalize(vec3(-.55,-.8,.8)),fill=normalize(vec3(.8,-.4,.4)),rim=normalize(vec3(.25,.8,.7));vec3 v=normalize(vec3(0.,-11.,3.3)-p);float d=.46+.50*max(0.,dot(normal,key))+.25*max(0.,dot(normal,fill))+.14*max(0.,dot(normal,rim));float spec=pow(max(0.,dot(normal,normalize(key+v))),uGloss)*.22;vec3 c=pow(clamp(tex.rgb*d+spec,0.,1.),vec3(.4545));gl_FragColor=vec4(c,tex.a*uAlpha);}`;
 function shader(type,src){let x=gl.createShader(type);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Object.assign(Error('Shader incompatible'),{code:'SHADER'});return x}
 const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Object.assign(Error('Shader incompatible'),{code:'SHADER'});gl.useProgram(program);
@@ -306,24 +306,27 @@ canvas.addEventListener('webglcontextlost',lost);
 return {render,dispose(){disposed=true;canvas.removeEventListener('webglcontextlost',lost);for(const b of allocated)gl.deleteBuffer(b);gl.deleteTexture(tex);gl.deleteProgram(program);img.onload=null;}};
 }
 const ease3=x=>x*x*(3-2*x);
+// Separate envelope: only 3D lip/tongue sensitivity; body and waves retain original response.
+function threeMouthTarget(rms){return rms<=.008?0:Math.min(.98,Math.pow(clamp((rms-.008)/.035),.58));}
+function threeMouthSmooth(now,target,dt){const next=now+(target-now)*(1-Math.exp(-dt/(target>now?18:85)));return next<.008?0:next;}
 function threePose(walk,t){if(!walk)return{x:0,yaw:0,bob:0,done:true};const f=clamp((t-walk.at)/1080),e=ease3(f),enter=walk.kind==='show';return{x:enter?e-1:-e,yaw:enter?Math.PI*.47*(1-ease3(clamp((f-.57)/.43))):-Math.PI*.47*ease3(clamp(f/.43)),bob:f<1?Math.abs(Math.sin(f*Math.PI*6))*.065:0,done:f>=1}}
 function queueThree(){if(threeVisible&&!threeFrame&&!threeError)threeFrame=requestAnimationFrame(drawThree)}
 function drawThree(t){threeFrame=0;if(!threeVisible||threeError)return;try{
- const dt=threePrev?Math.min(60,t-threePrev):33;if(threePrev&&t-threePrev<30){queueThree();return}threePrev=t;
- threeLevel=smooth(threeLevel,threeTarget,dt);if(threeLevel<.008)threeLevel=0;
+ const dt=threePrev?Math.min(60,t-threePrev):33;if(threePrev&&t-threePrev<30&&!threeUrgent){queueThree();return}threeUrgent=false;threePrev=t;
+ threeLevel=smooth(threeLevel,threeTarget,dt);if(threeLevel<.008)threeLevel=0;threeMouth=threeMouthSmooth(threeMouth,threeMouthGoal,dt);
  gestureStep(threeGesture,threeTarget,threeLevel,dt);const p=threePose(threeWalk,t);
  if(p.done&&threeWalk?.kind==='hide'){finishThreeHide();return}if(p.done)threeWalk=null;
- threeRenderer.render(t,p.x,p.bob+threeGesture.envelope*.06,p.yaw,threeLevel,threeGesture.lean*.055);
+ threeRenderer.render(t,p.x,p.bob+threeGesture.envelope*.06,p.yaw+(threeWalk?0:threeGesture.lean*.27),threeMouth,threeGesture.lean*.055);
  threePhase+=dt/1000*(1.6+threeLevel*2.1);for(let i=0;i<4;i++)$('threeWave'+i).setAttribute('d',wavePath(threePhase,threeLevel,i));
- if(threeWalk||threeTarget>.001||threeLevel>.008||Math.abs(threeGesture.lean)>.012||threeGesture.envelope>.012)queueThree();
+ if(threeWalk||threeMouthGoal>.001||threeMouth>.008||threeTarget>.001||threeLevel>.008||Math.abs(threeGesture.lean)>.012||threeGesture.envelope>.012)queueThree();
  }catch(e){failThree(e?.code||'RENDER')}}
 function failThree(reason='INIT'){threeReason=['NO_WEBGL','SHADER','INIT','RENDER','CONTEXT_LOST'].includes(reason)?reason:'INIT';threeError=true;threeVisible=false;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(projectionMode){applyVisual('white');projectAck()}else status('Nexo 3D no disponible. Selecciona Nexo Animado o Nexo IA.','error')}
 function finishThreeHide(){threeHideDeadline=0;threeVisible=false;threeWalk=null;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(projectionMode)document.documentElement.classList.remove('projection-exiting')}
-function stopThree(dispose=false){threeHideDeadline=0;threeVisible=false;threeWalk=null;threeTarget=0;threeLevel=0;threePrev=0;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(dispose&&threeRenderer){threeRenderer.dispose();threeRenderer=null}if(dispose){threeError=false;threeReason=''}}
+function stopThree(dispose=false){threeHideDeadline=0;threeVisible=false;threeWalk=null;threeTarget=0;threeLevel=0;threeMouth=0;threeMouthGoal=0;threeUrgent=false;threePrev=0;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(dispose&&threeRenderer){threeRenderer.dispose();threeRenderer=null}if(dispose){threeError=false;threeReason=''}}
 function startThree(kind='show'){if(character.value!=='3d'||$('presentation').classList.contains('production'))return false;try{
- if(threeError)return false;threeHideDeadline=0;if(!threeRenderer)threeRenderer=makeThree(queueThree);threeVisible=true;threeGesture=newGesture();threeTarget=0;threeLevel=0;threePrev=0;threeWalk=projectionMode?{kind,at:performance.now()}:null;queueThree();return true;
+ if(threeError)return false;threeHideDeadline=0;if(!threeRenderer)threeRenderer=makeThree(queueThree);threeVisible=true;threeGesture=newGesture();threeTarget=0;threeLevel=0;threeMouth=0;threeMouthGoal=0;threeUrgent=false;threePrev=0;threeWalk=projectionMode?{kind,at:performance.now()}:null;queueThree();return true;
  }catch(e){failThree(e?.code||'INIT');return false}}
-function threeSignal(level){if(character.value==='3d'&&threeVisible){threeTarget=level;if(level>.001||threeLevel>.008)queueThree()}}
+function threeSignal(level,mouth=0){if(character.value==='3d'&&threeVisible){threeTarget=level;threeUrgent=threeUrgent||(mouth>.12&&(threeMouthGoal<.12||mouth-threeMouthGoal>.22));threeMouthGoal=mouth;if(level>.001||mouth>.001||threeLevel>.008||threeMouth>.008)queueThree()}}
 window.addEventListener('resize',()=>queueThree());
 
 function isLocalMode(mode){return mode==='ia'||mode==='animado'||mode==='3d'}
@@ -372,7 +375,7 @@ function drawSignal(x,rms){
   const h=2+amp*108;spectrum[i].setAttribute('y1',(190-h).toFixed(1));spectrum[i].setAttribute('y2',(190+h).toFixed(1));}
 }
 function resetIA(){threeSignal(0);bottleTarget=0;resetSignal();screen.classList.remove('connected','speaking');iaHud.style.setProperty('--level','0');iaCaption.textContent='SIN CONEXIÓN';for(const bar of iaBars)bar.style.strokeOpacity='.26'}
-function drawIA(x){if(s!==x||!x.ready)return;try{x.analyser.getFloatTimeDomainData(x.samples);x.analyser.getByteFrequencyData(x.bands);let sum=0;for(const v of x.samples)sum+=v*v;const rms=Math.sqrt(sum/x.samples.length);x.visualTarget=mouthTarget(rms);if(x.avatar==='animado')bottleTarget=x.visualTarget;else if(x.avatar==='3d')threeSignal(x.visualTarget);else drawSignal(x,rms);const level=Math.min(1,rms*13);x.level=x.level*.55+level*.45;iaHud.style.setProperty('--level',x.level.toFixed(3));let talking=rms>.008;if(talking)x.lastVoice=performance.now();talking=talking||performance.now()-x.lastVoice<180;if(talking!==x.speaking){x.speaking=talking;screen.classList.toggle('speaking',talking);iaCaption.textContent=talking?'NEXO · EN CONVERSACIÓN':'NEXO · EN ESPERA';status(talking?'Voz activa':'Conectado · en espera','ok')}for(let i=0;i<iaBars.length;i++){const b=x.bands[Math.min(x.bands.length-1,Math.floor(Math.pow(i/Math.max(1,iaBars.length-1),1.8)*60))]/255;iaBars[i].style.strokeOpacity=String(.26+Math.min(.74,b*.85*x.level*2));}}catch{stop(x,'Se interrumpió el visualizador. La voz directa continúa.','error')}}
+function drawIA(x){if(s!==x||!x.ready)return;try{x.analyser.getFloatTimeDomainData(x.samples);x.analyser.getByteFrequencyData(x.bands);let sum=0;for(const v of x.samples)sum+=v*v;const rms=Math.sqrt(sum/x.samples.length);x.visualTarget=mouthTarget(rms);if(x.avatar==='animado')bottleTarget=x.visualTarget;else if(x.avatar==='3d')threeSignal(x.visualTarget,threeMouthTarget(rms));else drawSignal(x,rms);const level=Math.min(1,rms*13);x.level=x.level*.55+level*.45;iaHud.style.setProperty('--level',x.level.toFixed(3));let talking=rms>.008;if(talking)x.lastVoice=performance.now();talking=talking||performance.now()-x.lastVoice<180;if(talking!==x.speaking){x.speaking=talking;screen.classList.toggle('speaking',talking);iaCaption.textContent=talking?'NEXO · EN CONVERSACIÓN':'NEXO · EN ESPERA';status(talking?'Voz activa':'Conectado · en espera','ok')}for(let i=0;i<iaBars.length;i++){const b=x.bands[Math.min(x.bands.length-1,Math.floor(Math.pow(i/Math.max(1,iaBars.length-1),1.8)*60))]/255;iaBars[i].style.strokeOpacity=String(.26+Math.min(.74,b*.85*x.level*2));}}catch{stop(x,'Se interrumpió el visualizador. La voz directa continúa.','error')}}
 async function startIA(x){
  x.ctx=new AudioContext();const resumed=x.ctx.resume();resumed.catch(()=>{});
  const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
@@ -400,8 +403,8 @@ async function start(){if(s||(!projectionMode&&$('presentation').classList.conta
 btn.addEventListener('click',()=>{if(s)stop(s);else void start()});
 window.addEventListener('pagehide',()=>{selectAnimated(false);stopThree(true);if(s)stop(s)});window.addEventListener('pageshow',()=>{if(character.value==='animado'&&!bottleSelected)selectAnimated(true);if(character.value==='3d'&&!projectionMode&&!$('presentation').classList.contains('production')&&!threeRenderer)startThree()});
 
-const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-6', PROJECTION_BUILD='20261229-3d-diagnostic-2';
-const PING_MS=160, LOST_MS=2400, PEER_TTL=3200;
+const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-7', PROJECTION_BUILD='20261229-3d-mouth-3';
+const PING_MS=160, WARN_MS=2400, LOST_MS=30000, PEER_TTL=3200;
 function validSession(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function makeSession(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')}
 function validState(m){return m&&m.protocol===PROTO&&m.type==='state'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>0&&Number.isSafeInteger(m.revision)&&m.revision>=0&&['show','hide','white','prepare','stop'].includes(m.command)&&isLocalMode(m.mode)}
@@ -445,7 +448,7 @@ if(projectionMode){
  $('voiceAction').addEventListener('click',()=>{if(peerCapture==='ready')setCommand('stop');else setCommand('prepare')});
  if(new URLSearchParams(location.search).get('console')==='1')setProduction(true);
  projectionTimer=setInterval(()=>{if(!peer)return;if(peer.closed){peerReady=false;peer=null;command='white';peerCapture='idle';$('projectionAudioStatus').textContent='Voz sin conectar';$('projectionAudioMeter').value=0;setProjectStatus('Proyección cerrada. Abre otra ventana.','error');updateProjectButtons();return}
- if((peerReady&&Date.now()-ackAt>LOST_MS)||(!peerReady&&Date.now()-openedAt>PEER_TTL)){if(command!=='white'){command='white';revision++}peerReady=false;setProjectStatus('Sin confirmación de proyección. Se solicita blanco; verifica la TV.','error');updateProjectButtons()}
+ if((peerReady&&Date.now()-ackAt>LOST_MS)||(!peerReady&&Date.now()-openedAt>LOST_MS)){if(command!=='white'){command='white';revision++}peerReady=false;setProjectStatus('Sin confirmación prolongada de proyección. Se solicita blanco; verifica la TV.','error');updateProjectButtons()}else if(peerReady&&Date.now()-ackAt>WARN_MS){setProjectStatus('Comunicación demorada · escena se conserva. Blanco inmediato sigue disponible.','error');updateProjectButtons()}else if(!peerReady&&Date.now()-openedAt>WARN_MS){setProjectStatus('Aún esperando confirmación de la ventana.','error');updateProjectButtons()}
  postToPeer()},PING_MS);
 }
 window.addEventListener('pagehide',()=>{if(projectionMode){applyVisual('white');projectAck()}else if(peer&&!peer.closed){command='white';revision++;postToPeer()}clearInterval(projectionTimer)});

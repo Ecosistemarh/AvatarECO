@@ -255,10 +255,10 @@ main.production{background:#f7f5f3}
 const projectionMode=new URLSearchParams(location.search).get('projection')==='1';
 const $=id=>document.getElementById(id), btn=$('toggle'), state=$('status'), screen=$('screen'), character=$('character');
 /* Renderer original 3D, lazy: never instantiate in operator console or other modes. */
-let threeRenderer=null,threeFrame=0,threeTarget=0,threeLevel=0,threeGesture=null,threePrev=0,threePhase=0,threeWalk=null,threeVisible=false,threeError=false,threeHideDeadline=0;
+let threeRenderer=null,threeFrame=0,threeTarget=0,threeLevel=0,threeGesture=null,threePrev=0,threePhase=0,threeWalk=null,threeVisible=false,threeError=false,threeHideDeadline=0,threeReason='';
 function makeThree(onTexture){
-const canvas=$('threeCanvas'),gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:false,powerPreference:'low-power'});
-if(!gl)throw Error('WebGL no disponible');
+const canvas=$('threeCanvas');let gl;try{gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:false,powerPreference:'low-power'})}catch{throw Object.assign(Error('WebGL no disponible'),{code:'NO_WEBGL'})}
+if(!gl)throw Object.assign(Error('WebGL no disponible'),{code:'NO_WEBGL'});
 const MODEL=JSON.parse($('threeModel').textContent),LOGO=JSON.parse($('threeLogo').textContent);
 let disposed=false;
 const vs=`
@@ -268,8 +268,8 @@ const fs=`
 precision mediump float;varying vec3 n,p;varying vec2 uv;uniform vec3 uColor;uniform sampler2D uTexture;uniform int uKind;uniform float uGloss,uAlpha;
 void main(){if(uKind==2){float r=length((uv-.5)*2.);float a=.19*(1.-smoothstep(.05,1.,r));gl_FragColor=vec4(.59,.55,.53,a);return;}vec4 tex=uKind==1?texture2D(uTexture,uv):vec4(uColor,1.);if(tex.a<.015)discard;
 vec3 normal=normalize(n);vec3 key=normalize(vec3(-.55,-.8,.8)),fill=normalize(vec3(.8,-.4,.4)),rim=normalize(vec3(.25,.8,.7));vec3 v=normalize(vec3(0.,-11.,3.3)-p);float d=.46+.50*max(0.,dot(normal,key))+.25*max(0.,dot(normal,fill))+.14*max(0.,dot(normal,rim));float spec=pow(max(0.,dot(normal,normalize(key+v))),uGloss)*.22;vec3 c=pow(clamp(tex.rgb*d+spec,0.,1.),vec3(.4545));gl_FragColor=vec4(c,tex.a*uAlpha);}`;
-function shader(type,src){let x=gl.createShader(type);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x}
-const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+function shader(type,src){let x=gl.createShader(type);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Object.assign(Error('Shader incompatible'),{code:'SHADER'});return x}
+const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Object.assign(Error('Shader incompatible'),{code:'SHADER'});gl.useProgram(program);
 const A={},U={};for(const x of ['aPosition','aNormal','aMorph','aUV'])A[x]=gl.getAttribLocation(program,x);for(const x of ['uMVP','uModel','uMouth','uColor','uTexture','uKind','uGloss','uAlpha'])U[x]=gl.getUniformLocation(program,x);
 function unpack(s){let raw=atob(s),a=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);return new Float32Array(a.buffer)}
 const allocated=[];function buffer(a){let b=gl.createBuffer();allocated.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);return b}
@@ -289,7 +289,7 @@ function drawObject(o,mat,mvp,mouthOpen=0,kind=0,alpha=1){gl.uniformMatrix4fv(U.
 
 const view=look([0,-13,3.15],[0,0,2.84]);
 function render(t,x,bob,yaw,mouth,lean){
- if(disposed||gl.isContextLost?.())throw Error('Contexto 3D interrumpido');
+ if(disposed||gl.isContextLost?.())throw Object.assign(Error('Contexto 3D interrumpido'),{code:'CONTEXT_LOST'});
  const d=Math.min(devicePixelRatio||1,1.5,1440/Math.max(1,canvas.clientWidth),1800/Math.max(1,canvas.clientHeight));
  const w=Math.max(2,Math.floor(canvas.clientWidth*d)),h=Math.max(2,Math.floor(canvas.clientHeight*d));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h)}
@@ -301,7 +301,7 @@ function render(t,x,bob,yaw,mouth,lean){
  for(const o of objects){if(o.group==='logo'||o.group==='tongue')continue;if(o.group==='smile'&&mouth>.18)continue;drawObject(o,mat,mvp,o.group==='mouth'?mouth:0,0)}
  for(const o of objects){if(o.group==='tongue'&&mouth>.30){gl.depthMask(false);drawObject(o,mat,mvp,mouth,0,clamp((mouth-.3)*3));gl.depthMask(true)}else if(o.group==='logo'){gl.depthMask(false);drawObject(o,mat,mvp,0,1);gl.depthMask(true)}}
 }
-function lost(e){e.preventDefault();failThree()}
+function lost(e){e.preventDefault();failThree('CONTEXT_LOST')}
 canvas.addEventListener('webglcontextlost',lost);
 return {render,dispose(){disposed=true;canvas.removeEventListener('webglcontextlost',lost);for(const b of allocated)gl.deleteBuffer(b);gl.deleteTexture(tex);gl.deleteProgram(program);img.onload=null;}};
 }
@@ -316,13 +316,13 @@ function drawThree(t){threeFrame=0;if(!threeVisible||threeError)return;try{
  threeRenderer.render(t,p.x,p.bob+threeGesture.envelope*.06,p.yaw,threeLevel,threeGesture.lean*.055);
  threePhase+=dt/1000*(1.6+threeLevel*2.1);for(let i=0;i<4;i++)$('threeWave'+i).setAttribute('d',wavePath(threePhase,threeLevel,i));
  if(threeWalk||threeTarget>.001||threeLevel>.008||Math.abs(threeGesture.lean)>.012||threeGesture.envelope>.012)queueThree();
- }catch{failThree()}}
-function failThree(){threeError=true;threeVisible=false;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(projectionMode){applyVisual('white');projectAck()}else status('Nexo 3D no disponible. Selecciona Nexo Animado o Nexo IA.','error')}
+ }catch(e){failThree(e?.code||'RENDER')}}
+function failThree(reason='INIT'){threeReason=['NO_WEBGL','SHADER','INIT','RENDER','CONTEXT_LOST'].includes(reason)?reason:'INIT';threeError=true;threeVisible=false;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(projectionMode){applyVisual('white');projectAck()}else status('Nexo 3D no disponible. Selecciona Nexo Animado o Nexo IA.','error')}
 function finishThreeHide(){threeHideDeadline=0;threeVisible=false;threeWalk=null;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(projectionMode)document.documentElement.classList.remove('projection-exiting')}
-function stopThree(dispose=false){threeHideDeadline=0;threeVisible=false;threeWalk=null;threeTarget=0;threeLevel=0;threePrev=0;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(dispose&&threeRenderer){threeRenderer.dispose();threeRenderer=null}if(dispose)threeError=false;}
+function stopThree(dispose=false){threeHideDeadline=0;threeVisible=false;threeWalk=null;threeTarget=0;threeLevel=0;threePrev=0;if(threeFrame)cancelAnimationFrame(threeFrame);threeFrame=0;if(dispose&&threeRenderer){threeRenderer.dispose();threeRenderer=null}if(dispose){threeError=false;threeReason=''}}
 function startThree(kind='show'){if(character.value!=='3d'||$('presentation').classList.contains('production'))return false;try{
  if(threeError)return false;threeHideDeadline=0;if(!threeRenderer)threeRenderer=makeThree(queueThree);threeVisible=true;threeGesture=newGesture();threeTarget=0;threeLevel=0;threePrev=0;threeWalk=projectionMode?{kind,at:performance.now()}:null;queueThree();return true;
- }catch{failThree();return false}}
+ }catch(e){failThree(e?.code||'INIT');return false}}
 function threeSignal(level){if(character.value==='3d'&&threeVisible){threeTarget=level;if(level>.001||threeLevel>.008)queueThree()}}
 window.addEventListener('resize',()=>queueThree());
 
@@ -400,12 +400,12 @@ async function start(){if(s||(!projectionMode&&$('presentation').classList.conta
 btn.addEventListener('click',()=>{if(s)stop(s);else void start()});
 window.addEventListener('pagehide',()=>{selectAnimated(false);stopThree(true);if(s)stop(s)});window.addEventListener('pageshow',()=>{if(character.value==='animado'&&!bottleSelected)selectAnimated(true);if(character.value==='3d'&&!projectionMode&&!$('presentation').classList.contains('production')&&!threeRenderer)startThree()});
 
-const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-5', PROJECTION_BUILD='20261229-3d-candidate-1';
+const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-6', PROJECTION_BUILD='20261229-3d-diagnostic-2';
 const PING_MS=160, LOST_MS=2400, PEER_TTL=3200;
 function validSession(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function makeSession(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')}
 function validState(m){return m&&m.protocol===PROTO&&m.type==='state'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>0&&Number.isSafeInteger(m.revision)&&m.revision>=0&&['show','hide','white','prepare','stop'].includes(m.command)&&isLocalMode(m.mode)}
-function validAck(m){return m&&m.protocol===PROTO&&m.type==='ack'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>=0&&['visible','hidden','white','setup'].includes(m.visual)&&['idle','pending','ready','error'].includes(m.capture)&&Number.isFinite(m.signal)&&m.signal>=0&&m.signal<=1&&typeof m.rendererError==='boolean'}
+function validAck(m){return m&&m.protocol===PROTO&&m.type==='ack'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>=0&&['visible','hidden','white','setup'].includes(m.visual)&&['idle','pending','ready','error'].includes(m.capture)&&Number.isFinite(m.signal)&&m.signal>=0&&m.signal<=1&&typeof m.rendererError==='boolean'&&['','NO_WEBGL','SHADER','INIT','RENDER','CONTEXT_LOST'].includes(m.rendererReason)&&m.rendererError===!!m.rendererReason}
 const rootEl=document.documentElement, panel=$('productionPanel'), originalControls=$('localControls');
 const controlHome=originalControls.parentNode, slot=$('productionSlot');
 let production=false, peer=null, peerId='', sequence=0, revision=0, command='white', peerReady=false, ackAt=0, ackSeq=0, ackVisual='white', openedAt=0, projectionStatusText='',peerEpoch='',peerEpochVersion=0,peerCapture='idle',captureError='';
@@ -419,7 +419,7 @@ function postToPeer(){if(!peer||peer.closed||!validSession(peerId)||!validSessio
 function setCommand(next){if(!['show','hide','white','prepare','stop'].includes(next))return;if(['show','prepare','stop'].includes(next)&&!canProject())return;command=next;revision++;postToPeer();if(next==='show')setProjectStatus('Entrada enviada · esperando confirmación');else if(next==='hide')setProjectStatus('Salida enviada · esperando confirmación');else if(next==='prepare')setProjectStatus('Preparación enviada · abre la ventana de proyección');else if(next==='stop')setProjectStatus('Detención enviada · esperando confirmación');else setProjectStatus('Blanco enviado · esperando confirmación')}
 function openProjection(){if(peer&&!peer.closed){peer.focus();return}peerReady=false;command='white';ackAt=0;ackSeq=0;revision=0;sequence=0;ackVisual='white';peerEpoch='';peerEpochVersion=0;peerCapture='idle';openedAt=Date.now();peerId=makeSession();const u=new URL(location.href);u.search='?projection=1&v='+encodeURIComponent(PROJECTION_BUILD)+'&t='+Date.now();u.hash='session='+peerId;peer=window.open(u.href,'NexoProjection_'+peerId,'popup,width=700,height=950');if(!peer){setProjectStatus('Chrome bloqueó la ventana emergente. Permite ventanas de este sitio e intenta de nuevo.','error');peerId='';updateProjectButtons();return}setProjectStatus('Abriendo proyección blanca…');postToPeer();updateProjectButtons()}
 function applyVisual(cmd){rootEl.classList.remove('projection-setup');if(cmd==='show'){if(character.value==='3d'&&!startThree()){rootEl.classList.add('projection-emergency');applied='white';return}rootEl.classList.remove('projection-emergency','projection-exiting');rootEl.classList.add('projection-visible');applied='visible'}else if(cmd==='hide'){const wasVisible=applied==='visible';if(character.value==='3d'&&wasVisible&&threeVisible){threeWalk={kind:'hide',at:performance.now()};threeHideDeadline=threeWalk.at+1080;queueThree()}rootEl.classList.remove('projection-visible','projection-emergency');rootEl.classList.toggle('projection-exiting',wasVisible);applied='hidden'}else{stopThree();rootEl.classList.add('projection-emergency');rootEl.classList.remove('projection-visible','projection-exiting');applied='white';if(cmd==='prepare'&&!s?.ready){rootEl.classList.add('projection-setup');applied='setup';$('projectionCapture').disabled=!!s&&!s.ready;$('projectionSetupStatus').textContent=captureError||'Preparado para conectar'}if(cmd==='stop'&&s)stop(s)}}
-function projectAck(){if(!sourcePeer||!validSession(sourceId))return;const capture=s?.ready?'ready':s?'pending':captureError?'error':'idle',signal=s?.ready?clamp(s.visualTarget||0):0;try{sourcePeer.postMessage({protocol:PROTO,type:'ack',id:sourceId,epoch:sourceEpoch,epochVersion:sourceEpochVersion,seq:receiveSeq,visual:applied,capture,rendererError:threeError,signal:Math.round(signal*1000)/1000},projectionOrigin)}catch{}}
+function projectAck(){if(!sourcePeer||!validSession(sourceId))return;const capture=s?.ready?'ready':s?'pending':captureError?'error':'idle',signal=s?.ready?clamp(s.visualTarget||0):0;try{sourcePeer.postMessage({protocol:PROTO,type:'ack',id:sourceId,epoch:sourceEpoch,epochVersion:sourceEpochVersion,seq:receiveSeq,visual:applied,capture,rendererError:threeError,rendererReason:threeReason,signal:Math.round(signal*1000)/1000},projectionOrigin)}catch{}}
 function updateProjectionAudio(m){peerCapture=m.capture;$('projectionAudioMeter').value=m.signal;$('projectionAudioStatus').textContent=m.capture==='ready'?(m.signal>.05?'Voz conectada · señal activa':'Voz conectada · en espera'):m.capture==='pending'?'Selecciona la pestaña de ChatGPT en proyección':m.capture==='error'?'No se pudo conectar voz. Revisa la ventana de proyección.':'Voz sin conectar';updateProjectButtons()}
 function receiveProjection(e){if(e.origin!==projectionOrigin)return;
  if(projectionMode){const m=e.data;if(e.source!==sourcePeer||!validState(m)||m.id!==sourceId||m.epoch!==sourceEpoch||m.epochVersion!==sourceEpochVersion||m.seq<=receiveSeq||m.revision<lastRevision)return;
@@ -432,7 +432,7 @@ function receiveProjection(e){if(e.origin!==projectionOrigin)return;
  if(m.epoch!==peerEpoch||m.seq<=ackSeq)return;
  ackAt=Date.now();ackSeq=m.seq;ackVisual=m.visual;peerReady=true;updateProjectionAudio(m);
  if(command==='prepare'&&m.capture==='ready'){command='white';revision++;postToPeer()}const expected=command==='show'?'visible':command==='hide'?'hidden':command==='prepare'?'setup':'white';
- if(m.rendererError)setProjectStatus('Nexo 3D no disponible · proyección blanca. Elige Nexo Animado o Nexo IA después de detener la captura.','error');else if(m.visual===expected)setProjectStatus(m.visual==='visible'?'Proyección · en escena':m.visual==='hidden'?'Proyección · fuera de escena':m.visual==='setup'?'Preparación visible · pulsa Conectar en proyección':'Proyección · blanco confirmado','ok');
+ if(m.rendererError)setProjectStatus('Nexo 3D no disponible ('+(m.rendererReason==='NO_WEBGL'?'WebGL deshabilitado o no compatible':m.rendererReason==='SHADER'?'shader no compatible':m.rendererReason==='CONTEXT_LOST'?'contexto gráfico interrumpido':m.rendererReason==='RENDER'?'render gráfico interrumpido':'inicio gráfico falló')+') · proyección blanca. Elige Nexo Animado o Nexo IA después de detener la captura.','error');else if(m.visual===expected)setProjectStatus(m.visual==='visible'?'Proyección · en escena':m.visual==='hidden'?'Proyección · fuera de escena':m.visual==='setup'?'Preparación visible · pulsa Conectar en proyección':'Proyección · blanco confirmado','ok');
  else if(m.visual==='white'&&command==='show')setProjectStatus('Proyección en blanco por seguridad. Pulsa Entrada a escena para reanudar.','error');else setProjectStatus('Proyección · esperando confirmación');updateProjectButtons()
 }
 window.addEventListener('message',receiveProjection);

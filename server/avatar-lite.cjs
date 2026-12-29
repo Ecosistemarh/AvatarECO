@@ -12,6 +12,7 @@ function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeco
   return stopTask;
  }
  function close(){closing=true;clearTimeout(tailTimer);tailTimer=null;settleClear(false);clearInterval(heartbeat);try{if(socket?.readyState<2)socket.close();}catch(_){}if(id&&!stopping)return stopRemote();return stopTask;}
+ async function retryClose(){if(!closing)return close();const ok=await stopTask;if(ok===true)return true;if(!id||stopping)return false;stopTask=null;return stopRemote();}
  function report(stage){console.info('[LiveAvatar LITE] '+stage);send('avatar_stage',{stage});}
  function fail(stage='control-error'){if(closing)return;report(stage);close();onFailure(stage);}
  function command(type,extra={}){if(closing||!controlReady||socket?.readyState!==1)return false;try{socket.send(JSON.stringify({type,event_id:randomUUID(),...extra}));return true;}catch(_){fail();return false;}}
@@ -80,7 +81,7 @@ function createAvatar({test360=false,env,WS,send,onReady,onEnd,onFailure,maxSeco
   if(!command('agent.interrupt',{event_id:id}))settleClear(false);
   return promise;
  }
- return {start,close,command,push,end,interrupt,interruptConfirmed,setVoiceToken,setListening,get ready(){return !closing&&controlReady&&mediaReady;},get closed(){return closing;},media(ok,reason){if(!ok){const r=['sdk','room','video','audio','timeout','disconnected'].includes(reason)?reason:'unknown';fail('browser-'+r);return;}if(!mediaReady){mediaReady=true;report('media-ready');announce();}}};
+ return {start,close,retryClose,command,push,end,interrupt,interruptConfirmed,setVoiceToken,setListening,get ready(){return !closing&&controlReady&&mediaReady;},get closed(){return closing;},media(ok,reason){if(!ok){const r=['sdk','room','video','audio','timeout','disconnected'].includes(reason)?reason:'unknown';fail('browser-'+r);return;}if(!mediaReady){mediaReady=true;report('media-ready');announce();}}};
 }
 module.exports={avatarConfigured,createAvatar};
 

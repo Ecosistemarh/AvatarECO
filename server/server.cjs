@@ -12,6 +12,7 @@ const {SANTA_ID,FAREWELL,GREETING,duration,demoData,buildSantaPrompt,santaVoice,
 const VERSION='0.3.17-gpt-live-lite';
 const santaEnv=()=>({...process.env,AVATAR_ECO_ID:process.env.AVATAR_SANTA_ID||SANTA_ID});
 const santaClosings=new Map();let santaRequests=[];
+const eventConfirmedClosings=new Map();
 const OPENAI='https://api.openai.com/v1/live/sessions';
 const MODEL='gpt-live-1.1';
 const ORIGIN='https://ascenzotech.github.io';
@@ -49,10 +50,10 @@ async function stopVoice(item,token,closingEvent=false){
  clearTimeout(item.voiceTimer);item.voiceTimer=null;item.resetDelegation?.();item.resetDelegation=null;item.directAudio?.stop();item.directAudio=null;item.sideband=null;
  try{side?.close();}catch{}
  item.voiceClosing=true;
- const task=(async()=>{let cleared=true;const closeModel=hangup(id);if(!closingEvent){if(item.avatar?.interruptConfirmed)cleared=await item.avatar.interruptConfirmed();else item.avatar?.interrupt();if(cleared)item.avatar?.command('agent.stop_listening');}const ok=await closeModel;if(item.mode==='unieco'&&ok!==true){item.unconfirmedVoice=true;return false;}if(!cleared)throw Object.assign(Error('LiveAvatar no confirmó el vaciado de audio'),{status:502});return true;})();
+ const task=(async()=>{let cleared=true;const closeModel=hangup(id);if(!closingEvent){if(item.avatar?.interruptConfirmed)cleared=await item.avatar.interruptConfirmed();else item.avatar?.interrupt();if(cleared)item.avatar?.command('agent.stop_listening');}const ok=await closeModel;if(item.mode==='event'&&item.origin===INSTITUTION&&id&&ok!==true){item.eventUnconfirmedVoice=true;item.eventUnconfirmedVoiceId=id;}if(item.mode==='unieco'&&ok!==true){item.unconfirmedVoice=true;return false;}if(!cleared)throw Object.assign(Error('LiveAvatar no confirmó el vaciado de audio'),{status:502});return true;})();
  item.voiceCloseTask=task;try{return await task;}finally{if(item.voiceCloseTask===task){item.voiceClosing=false;item.voiceCloseTask=null;item.closingVoiceToken=null;}}
 }
-async function stop(handle){if(santaClosings.has(handle))return santaClosings.get(handle);const item=active.get(handle);if(!item)return false;active.delete(handle);clearTimeout(item.timer);clearTimeout(item.santaSetupTimer);clearTimeout(item.santaWarningTimer);clearTimeout(item.santaHardTimer);const hasVoice=!!(item.voiceToken||item.voiceCloseTask),pending=item.starting;
+async function stop(handle){if(eventConfirmedClosings.has(handle))return eventConfirmedClosings.get(handle).task;if(santaClosings.has(handle))return santaClosings.get(handle);const item=active.get(handle);if(!item)return false;active.delete(handle);clearTimeout(item.timer);clearTimeout(item.santaSetupTimer);clearTimeout(item.santaWarningTimer);clearTimeout(item.santaHardTimer);const hasVoice=!!(item.voiceToken||item.voiceCloseTask),pending=item.starting;
  if(item.directMobile&&!item.avatar&&!item.avatarStartTask&&!item.ws&&!item.id&&!pending&&!hasVoice&&!item.unconfirmedVoice)return true;
  const task=stopVoice(item,null,true);
  if(item.mode==='unieco'){
@@ -67,6 +68,41 @@ async function stop(handle){if(santaClosings.has(handle))return santaClosings.ge
   }catch{return false;}
  }
  if(item.mode==='santa'){const closing=(async()=>{try{item.avatar?.close();item.ws?.close(1000,'Llamada finalizada');await task.catch(e=>console.warn('[Audio] cierre de Santa:',e.message));await item.avatarStartTask;await item.avatar?.close();return true;}finally{santaClosings.delete(handle);}})();santaClosings.set(handle,closing);return closing;}try{item.avatar?.close();item.ws?.close(1000,'Evento finalizado');}catch{}await task.catch(e=>console.warn('[Audio] cierre del evento:',e.message));return true;}
+// Institutional event renewal must await provider /stop, not merely remove the local handle.
+function runConfirmedEventClose(handle,record,retry=false){
+ const {item,hasVoice,pendingStart}=record;record.pending=true;
+ const task=Promise.resolve().then(async()=>{
+  try{
+   if(retry){
+    if(item.eventUnconfirmedVoice&&item.eventUnconfirmedVoiceId&&await hangup(item.eventUnconfirmedVoiceId)===true){item.eventUnconfirmedVoice=false;item.eventUnconfirmedVoiceId=null;}
+    const avatarOK=item.avatar?await (item.avatar.retryClose?.()??item.avatar.close()):!item.avatarStartTask;
+    return !pendingStart&&!item.eventUnconfirmedVoice&&avatarOK===true;
+   }
+   const voice=stopVoice(item,null,true).catch(()=>false);
+   const first=item.avatar?.close();
+   try{item.ws?.close(1000,'Renovación del evento');}catch{}
+   await item.avatarStartTask;
+   const avatarOK=item.avatar?await (first??item.avatar.close()):!item.avatarStartTask;
+   const voiceOK=await voice;
+   return !pendingStart&&!item.eventUnconfirmedVoice&&(!hasVoice||voiceOK===true)&&avatarOK===true;
+  }catch{return false;}
+ }).then(ok=>{
+  record.pending=false;record.confirmed=ok===true;
+  // Hold failures until an explicit repeat confirms provider close. Retain success briefly for a lost HTTP ACK.
+  if(record.confirmed){const timer=setTimeout(()=>{if(eventConfirmedClosings.get(handle)===record)eventConfirmedClosings.delete(handle)},120000);timer.unref?.();}
+  return record.confirmed;
+ });
+ record.task=task;return task;
+}
+async function stopConfirmedGocsaEvent(handle,origin){
+ if(origin!==INSTITUTION)throw Object.assign(Error('Origen no autorizado'),{status:403});
+ const prior=eventConfirmedClosings.get(handle);if(prior)return prior.pending||prior.confirmed?prior.task:runConfirmedEventClose(handle,prior,true);
+ const item=active.get(handle);if(!item)return false;
+ if(item.mode!=='event'||item.origin!==origin)throw Object.assign(Error('Modalidad no autorizada para renovación'),{status:403});
+ active.delete(handle);clearTimeout(item.timer);
+ const record={item,hasVoice:!!(item.voiceToken||item.voiceCloseTask),pendingStart:item.starting,pending:true,confirmed:false,task:null};
+ eventConfirmedClosings.set(handle,record);return runConfirmedEventClose(handle,record);
+}
 function health(origin){return {ok:true,version:VERSION,model:MODEL,avatar:'LITE',configured:{openai:!!process.env.OPENAI_API_KEY,liveavatar:avatarConfigured(avatarEnv("event",origin))},activeSessions:active.size,maxActiveSessions:MAX_SESSIONS,maxSessionSeconds:MAX_SECONDS,bridge:'webrtc-sideband-pcm-direct',browserFallback:true,santaDemo:avatarConfigured(santaEnv())&&!!process.env.OPENAI_API_KEY};}
 async function attachDirect(item,handle,token){
  const route=new WebSocket('wss://api.openai.com/v1/live/sessions/'+encodeURIComponent(item.id)+'/attach',{headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},handshakeTimeout:4500,perMessageDeflate:false,maxPayload:2*1024*1024});
@@ -102,11 +138,12 @@ async function handler(req,res){
  if(!String(req.headers['content-type']||'').startsWith('application/json'))return send(res,415,{error:'Se requiere JSON'});
  try{
   const body=await json(req);if(!body||typeof body!=='object')return send(res,400,{error:'Solicitud JSON inválida'});
-  if(pathname==='/api/live/stop'){return send(res,200,{closed:await stop(String(body.handle||''))});}
+  if(pathname==='/api/live/stop'){const handle=String(body.handle||'');if(body.confirmEventClose===true){const closed=await stopConfirmedGocsaEvent(handle,req.headers.origin);return send(res,200,{closed,confirmedEventClose:closed===true});}return send(res,200,{closed:await stop(handle)});}
   if(pathname==='/api/live/voice-stop'){const item=active.get(String(body.handle||''));if(item?.mode==='santa')return send(res,409,{error:'Para finalizar Santa, cuelga la llamada completa'});return send(res,200,{closed:await stopVoice(item,String(body.voiceToken||'')||null)});}
   if(pathname==='/api/live/prepare'){
    if(body.mode==='unieco'&&req.headers.origin!==INSTITUTION)return send(res,403,{error:'Origen no autorizado'});
    const mode=body.mode==='unieco'?'unieco':body.mode==='santa'?'santa':'event';if(body.mode&&body.mode!=='unieco'&&body.mode!=='event'&&body.mode!=='santa')return send(res,400,{error:'Modalidad no válida'});
+   if(mode==='event'&&req.headers.origin===INSTITUTION&&[...eventConfirmedClosings.values()].some(r=>!r.confirmed))return send(res,409,{error:'Cierre anterior de LiveAvatar no confirmado; reintenta el cierre antes de abrir otra sesión'});
    let seconds=MAX_SECONDS;if(mode==='santa'){if(body.demo!==true)return send(res,400,{error:'Navidad ECO solo está habilitado para demostraciones con adultos y datos ficticios'});seconds=duration(body.durationMinutes);if(MAX_SECONDS)seconds=Math.min(seconds,MAX_SECONDS);if([...active.values()].some(x=>x.mode==='santa')||santaClosings.size)return send(res,429,{error:'Ya existe una llamada de Santa. Finalízala antes de iniciar otra.'});santaRequests=santaRequests.filter(x=>now()-x<3600000);if(santaRequests.length>=12)return send(res,429,{error:'Límite de demostraciones por hora alcanzado'});}
    if(!process.env.OPENAI_API_KEY||!avatarConfigured(avatarEnv(mode,req.headers.origin)))return send(res,503,{error:'El motor de esta modalidad no está configurado'});
    let preset=null;

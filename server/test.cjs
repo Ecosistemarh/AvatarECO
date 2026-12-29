@@ -152,6 +152,44 @@ test('GOCSA usa la misma dirección vocal en locución y diálogo, sin cambiar m
  assert.doesNotMatch(oldLegacy.instructions,/Identidad vocal fija de Sofía/);assert.match(spoken(oldLegacy),/ritmo dinámico/);
 });
 
+test('Renovación GOCSA espera cierre remoto confirmado y reusa resultado sin duplicar /stop',async()=>{
+ const origin='https://ecosistemarh.github.io',uuid=require('node:crypto').randomUUID;
+ const post=(handle,Origin=origin)=>fetch(url+'/api/live/stop',{method:'POST',headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify({handle,confirmEventClose:true})});
+ const handle=uuid();let release,called=0,responded=false;
+ const deferred=new Promise(r=>{release=r});
+ active.set(handle,{mode:'event',origin,avatar:{close(){called++;return deferred}},avatarStartTask:Promise.resolve(),ws:{close(){}}});
+ const first=post(handle).then(r=>{responded=true;return r.json()});
+ for(let i=0;i<40&&!called;i++)await new Promise(r=>setTimeout(r,5));
+ assert.equal(called,1);assert.equal(active.has(handle),false);assert.equal(responded,false);
+ const prep=()=>fetch(url+'/api/live/prepare',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({mode:'event'})});
+ assert.equal((await prep()).status,409);
+ const retry=post(handle).then(r=>r.json());release(true);
+ assert.deepEqual(await first,{closed:true,confirmedEventClose:true});
+ assert.deepEqual(await retry,{closed:true,confirmedEventClose:true});assert.equal(called,1);
+ const failed=uuid();let retryOK=false,attempts=0;active.set(failed,{mode:'event',origin,avatar:{close:async()=>false,retryClose:async()=>{attempts++;return retryOK}},avatarStartTask:Promise.resolve()});
+ assert.deepEqual(await (await post(failed)).json(),{closed:false,confirmedEventClose:false});
+ assert.deepEqual(await (await post(failed)).json(),{closed:false,confirmedEventClose:false});
+ assert.equal((await prep()).status,409);assert.equal(attempts,1);retryOK=true;assert.deepEqual(await (await post(failed)).json(),{closed:true,confirmedEventClose:true});assert.equal(attempts,2);
+ const uncertain=uuid();const uncertainItem={mode:'event',origin,eventUnconfirmedVoice:true,avatar:{close:async()=>true}};active.set(uncertain,uncertainItem);
+ assert.deepEqual(await (await post(uncertain)).json(),{closed:false,confirmedEventClose:false});uncertainItem.eventUnconfirmedVoice=false;assert.deepEqual(await (await post(uncertain)).json(),{closed:true,confirmedEventClose:true});
+ const wrong=uuid();active.set(wrong,{mode:'unieco',origin,avatar:{close:async()=>true}});
+ assert.equal((await post(wrong)).status,403);assert.equal(active.has(wrong),true);await require('./server.cjs').stop(wrong);
+ assert.equal((await post(uuid(),'https://ascenzotech.github.io')).status,403);
+});
+
+test('LiveAvatar cierre confirmado reintenta solo /stop del mismo proveedor si su primer cierre falló',async()=>{
+ const {EventEmitter}=require('node:events'),{createAvatar}=require('./avatar-lite.cjs');let sock,tokens=0,starts=0,stops=0;
+ class WS extends EventEmitter{constructor(){super();sock=this;this.readyState=1;this.bufferedAmount=0;}send(){}close(){this.readyState=3;this.emit('close')}}
+ const env={LIVEAVATAR_API_KEY:'mock',AVATAR_ECO_ID:'11111111-1111-1111-1111-111111111111'};
+ const avatar=createAvatar({env,WS,send(){},onReady(){},onEnd(){},onFailure:e=>assert.fail(e),fetcher:async(url,o)=>{
+  if(url.endsWith('/stop')){stops++;assert.equal(JSON.parse(o.body).session_id,'same-id');return{ok:stops>1,status:stops>1?200:503};}
+  if(url.endsWith('/token')){tokens++;return{ok:true,json:async()=>({data:{session_token:'token',session_id:'same-id'}})}}
+  starts++;return{ok:true,json:async()=>({data:{livekit_url:'wss://test.example',livekit_client_token:'x',ws_url:'wss://test.example'}})};
+ }});
+ await avatar.start();sock.emit('message',Buffer.from(JSON.stringify({type:'session.state_updated',state:'connected'})));avatar.media(true);
+ assert.equal(await avatar.close(),false);assert.equal(await avatar.retryClose(),true);assert.equal(await avatar.retryClose(),true);assert.equal(tokens,1);assert.equal(starts,1);assert.equal(stops,2);
+});
+
 test('UniECO admite solo origen institucional sin contraseña, sin apertura ni guion del cliente',async t=>{
  const uuid=require('node:crypto').randomUUID,origin='https://ecosistemarh.github.io';
  const old=process.env,local=global.fetch;

@@ -225,7 +225,7 @@ main.production{background:#f7f5f3}
    white on normal exit. Emergency white wins immediately; bottles stay white. */
 html:is(.local-stage,.projection-mode).projection-visible:not(.projection-emergency):has(#presentation:not(.production) #screen.ia),
 html:is(.local-stage,.projection-mode).projection-visible:not(.projection-emergency):has(#presentation:not(.production) #screen.ia) :is(body,#presentation){
- background:#02050d!important;transition:none!important
+ background:#031329!important;transition:none!important
 }
 html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emergency):has(#presentation:not(.production) #screen.ia),
 html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emergency):has(#presentation:not(.production) #screen.ia) :is(body,#presentation){
@@ -234,10 +234,10 @@ html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emerge
 html:is(.local-stage,.projection-mode).projection-emergency,
 html:is(.local-stage,.projection-mode).projection-emergency :is(body,#presentation){background:#fff!important;transition:none!important}
 html:not(.local-stage,.projection-mode):has(#presentation:not(.production) #screen.ia),
-html:not(.local-stage,.projection-mode):has(#presentation:not(.production) #screen.ia) :is(body,#presentation){background:#02050d!important}
+html:not(.local-stage,.projection-mode):has(#presentation:not(.production) #screen.ia) :is(body,#presentation){background:#031329!important}
 html:not(.local-stage,.projection-mode):has(#presentation:not(.production) #screen:is(.animated,.three)),
 html:not(.local-stage,.projection-mode):has(#presentation:not(.production) #screen:is(.animated,.three)) :is(body,#presentation){background:#fff!important}
-#screen.ia{background:#02050d}
+#screen.ia{background:#031329}
 #screen:is(.animated,.three){background:#fff}
 @media(prefers-reduced-motion:reduce){html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emergency):has(#presentation #screen.ia),
 html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emergency):has(#presentation #screen.ia) :is(body,#presentation){transition:none!important}}
@@ -246,7 +246,7 @@ html:is(.local-stage,.projection-mode).projection-exiting:not(.projection-emerge
    Only the actual operator White button opts into temporary literal white. */
 html.local-stage.local-stage:not(.local-force-white):has(#presentation:not(.production) #screen.ia),
 html.local-stage.local-stage:not(.local-force-white):has(#presentation:not(.production) #screen.ia) :is(body,#presentation){
- background:#02050d!important;transition:none!important
+ background:#031329!important;transition:none!important
 }
 html.local-stage.local-force-white,
 html.local-stage.local-force-white :is(body,#presentation){
@@ -475,12 +475,35 @@ function geometry(t, level, width, height){
   const brightness=.26+.63*(.5+.5*Math.sin(i*1.771+time*.8));
   p.push({x,y,r:rad,alpha:brightness*e,white:i%23===0});
  }
- const meridians=[];
- for(let j=0;j<7;j++){
-  const line=[];for(let k=0;k<=100;k++){const a=k/100*tau,angle=j*Math.PI/7 +time*.06;const x=.114*unit*Math.sin(a)*Math.cos(angle),y=.114*unit*Math.cos(a);line.push([cx+x,cy+y]);}
-  meridians.push(line);
+ return {cx,cy,unit,R,e,paths,p};
+}
+// Orthographic globe. Tilted axis, one turn every 22 s; dim the far side.
+function globe(cx,cy,u,t,e){
+ const tau=2*Math.PI,phase=t*tau/22000,r=u*(.194+.005*e);
+ const tilt=.31+.08*Math.sin(t*.00042),ct=Math.cos(tilt),st=Math.sin(tilt);
+ ctx.save();ctx.translate(cx,cy);ctx.rotate(-.23);
+ const point=(lat,lon)=>{
+  const c=Math.cos(lat),y=Math.sin(lat),z=c*Math.cos(lon);
+  return [r*c*Math.sin(lon),r*(ct*y-st*z),st*y+ct*z];
+ };
+ function grid(latitude,index,count){
+  const fixed=latitude?index*Math.PI/10:phase+index*tau/12;
+  const at=i=>latitude?point(fixed,phase+i*tau/count):point(Math.PI*(i/count-.5),fixed);
+  let prev=at(0);
+  for(let i=1;i<=count;i++){
+   const q=at(i),front=Math.max(0,(prev[2]+q[2])*.5);
+   ctx.globalAlpha=.075+front*(.52+.13*e);
+   ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(q[0],q[1]);ctx.stroke();
+   if(i%4===0&&front>0){
+    ctx.globalAlpha=front*.95;ctx.beginPath();ctx.arc(q[0],q[1],u*(.0015+.0017*front),0,tau);ctx.fill();
+   }
+   prev=q;
+  }
  }
- return {cx,cy,unit,R,e,paths,p,meridians};
+ ctx.lineCap='round';ctx.lineWidth=u*.00165;ctx.strokeStyle='#39baff';ctx.fillStyle='#b1f5ff';
+ for(let j=-4;j<=4;j++)grid(true,j,72);
+ for(let j=0;j<12;j++)grid(false,j,32);
+ ctx.restore();
 }
 // Three independent, bounded angular tracks; no radial growth.
 function dialMotion(t){const sec=Number.isFinite(t)?t/1000:0;return {outer:sec*.047,mid:-sec*.079,inner:sec*.028,light:.76+.10*Math.sin(sec*.48),spark:sec*.095}}
@@ -489,8 +512,8 @@ function dialMotion(t){const sec=Number.isFinite(t)?t/1000:0;return {outer:sec*.
 function previousSignal(samples,bands,rms){const audible=rms>.004,n=120,d=[],back=[],spectrum=[];for(let i=0;i<=n;i++){const at=Math.floor(i*(samples.length-1)/n),v=audible?samples[at]:0,shifted=audible?samples[(at+57)%samples.length]:0;const envelope=Math.sin(Math.PI*i/n)**.42,px=i*10;d.push([px,190+Math.max(-105,Math.min(105,v*470))*envelope]);back.push([px,190+Math.max(-85,Math.min(85,shifted*330))*envelope])}
 for(let i=0;i<48;i++){const half=24,step=i<half?i:47-i,bin=2+Math.round(Math.pow(step/Math.max(1,half-1),1.6)*74),amp=audible?(bands[Math.min(bands.length-1,bin)]/255)*Math.min(1,rms*20):0;spectrum.push([30+i*1140/47,2+amp*108])}return {d,back,spectrum}}
 function render(t,g){
- const {cx,cy,unit,R,e,paths,p,meridians}=g;ctx.clearRect(0,0,w,h);
- const bg=ctx.createRadialGradient(cx,cy,unit*.03,cx,cy,unit*.67);bg.addColorStop(0,'#102e55');bg.addColorStop(.36,'#06172d');bg.addColorStop(1,'#02050d');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+ const {cx,cy,unit,R,e,paths,p}=g;ctx.clearRect(0,0,w,h);
+ const bg=ctx.createRadialGradient(cx,cy,unit*.03,cx,cy,unit*.67);bg.addColorStop(0,'#102e55');bg.addColorStop(.36,'#082448');bg.addColorStop(1,'#031329');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
  const halo=ctx.createRadialGradient(cx,cy,R*.68,cx,cy,R*1.38);halo.addColorStop(0,'#119fff00');halo.addColorStop(.48,'#0a82ff1b');halo.addColorStop(.7,'#0c69ed0d');halo.addColorStop(1,'#0c69ed00');ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);
  if(showLine){
   // Exact prior Nexo IA signal equations and colors, fitted horizontally.
@@ -498,9 +521,17 @@ function render(t,g){
   const signal=previousSignal(input.samples,input.bands,input.rms);
   const half=Math.min(w*.48,unit*.82),ys=unit*.00142;
   const mapX=x=>cx-half+x*half*2/1200,mapY=y=>cy+(y-190)*ys;
-  for(const [x,h] of signal.spectrum){ctx.strokeStyle='rgba(47,121,209,'+(.06+.57*e)+')';ctx.lineWidth=Math.max(.8,unit*.0017);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(mapX(x),mapY(190-h));ctx.lineTo(mapX(x),mapY(190+h));ctx.stroke()}
-  const stroke=(pts,color,l)=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(mapX(x),mapY(y)):ctx.moveTo(mapX(x),mapY(y)));ctx.strokeStyle=color;ctx.lineWidth=Math.max(.7,l*unit/650);ctx.stroke()};
-  stroke(signal.d,'rgba(21,85,185,'+(.035+.405*e)+')',7);stroke(signal.back,'rgba(33,107,220,'+(.05+.83*e)+')',1.8);stroke(signal.d,'rgba(98,194,255,'+(.16+.77*e)+')',2.3);
+  const fade=color=>{
+   const ink=ctx.createLinearGradient(cx-half,0,cx+half,0);
+   for(const [k,a] of [[0,0],[.05,.08],[.12,.55],[.22,1],[.78,1],[.88,.55],[.95,.08],[1,0]])
+    ink.addColorStop(k,'rgba('+color+','+a+')');
+   return ink;
+  };
+  ctx.save();ctx.strokeStyle=fade('47,121,209');ctx.globalAlpha=.06+.57*e;
+  for(const [x,h] of signal.spectrum){ctx.lineWidth=Math.max(.8,unit*.0017);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(mapX(x),mapY(190-h));ctx.lineTo(mapX(x),mapY(190+h));ctx.stroke()}
+  const stroke=(pts,color,alpha,l)=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(mapX(x),mapY(y)):ctx.moveTo(mapX(x),mapY(y)));ctx.globalAlpha=alpha;ctx.strokeStyle=fade(color);ctx.lineWidth=Math.max(.7,l*unit/650);ctx.stroke()};
+  stroke(signal.d,'21,85,185',.035+.405*e,7);stroke(signal.back,'33,107,220',.05+.83*e,1.8);stroke(signal.d,'98,194,255',.16+.77*e,2.3);
+  ctx.restore();
  }
  // Organic external sound effect only. Fade exactly with RMS envelope.
  if(e>.002)for(const {line,alpha,weight} of paths){ctx.beginPath();line.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle='rgba(64,191,255,'+alpha+')';ctx.lineWidth=weight*unit/650;ctx.shadowColor='#219dff';ctx.shadowBlur=unit*.008;ctx.stroke();ctx.shadowBlur=0}
@@ -531,6 +562,10 @@ function render(t,g){
  const core=ctx.createRadialGradient(cx-unit*.07,cy-unit*.065,0,cx,cy,unit*.217);core.addColorStop(0,'#092749');core.addColorStop(.68,'#04152e');core.addColorStop(1,'#020914');ctx.fillStyle=core;ctx.beginPath();ctx.arc(cx,cy,unit*.217,0,tau);ctx.fill();
  // Small original digital specks embedded in the dark center, independent of voice.
  for(let i=0;i<95;i++){const r=unit*.199*Math.sqrt((i+.5)/95),a=i*2.399963;ctx.fillStyle=i%7===0?'#94dfff70':'#1d6ba84a';ctx.fillRect(cx+r*Math.cos(a),cy+r*Math.sin(a),unit*.0012,unit*.0012)}
+ globe(cx,cy,unit,t,e);
+ const veil=ctx.createLinearGradient(0,cy-unit*.073,0,cy+unit*.073);
+ veil.addColorStop(0,'#04152e00');veil.addColorStop(.35,'#04152ee0');veil.addColorStop(.65,'#04152ee0');veil.addColorStop(1,'#04152e00');
+ ctx.fillStyle=veil;ctx.fillRect(cx-unit*.20,cy-unit*.073,unit*.40,unit*.146);
  // Same-line wordmark; draw above the signal with contrasting identity red.
  ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';
  const left='NEXO',right='ECO',gap=unit*.018,wl=ctx.measureText(left).width;ctx.font='italic 700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';const wr=ctx.measureText(right).width,x=cx-(wl+gap+wr)/2;ctx.font='700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';

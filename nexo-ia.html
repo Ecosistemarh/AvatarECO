@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Nexo IA</title><style>
+*{box-sizing:border-box}html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:#031329;color:#d9edff;font-family:system-ui,-apple-system,sans-serif}
+main{position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#setup{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:9px;width:min(90%,420px);text-align:center}
+#setup[hidden]{display:none!important}#activate{border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:46px;border-radius:28px;padding:12px 24px;font:600 16px system-ui;cursor:pointer}
+#activate:focus-visible{outline:3px solid #82d9ff;outline-offset:4px}#activate:disabled{opacity:.45;cursor:wait}#notice{font-size:13px;margin:0;line-height:1.35;color:#c5ddf2}#notice:empty{display:none}
+</style></head><body><main><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital"></canvas><div id="setup"><button id="activate" type="button">▶ Activar Nexo</button><p id="notice" role="status" aria-live="polite"></p></div></main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+let closed=false,session=null;
+function failVisual(){release('No se pudo iniciar la animación.');$('activate').disabled=true}
+const modernIA=(()=>{
+ const canvas=$('modernIACanvas');
+ let ctx=null,w=0,h=0,dpr=1,frame=0,last=0,amplitude=0,signalData=null,showLine=true,broken=false,draws=0,exitTimer=0;
+ const quiet={samples:new Float32Array(1024),bands:new Uint8Array(512),rms:0};
+ // Original NEXO visual geometry. No audio output. Each strand remains bounded.
+function geometry(t, level, width, height){
+ const cx=width/2,cy=height/2,unit=Math.min(width,height), R=unit*.429, tau=Math.PI*2;
+ const e=Math.max(0,Math.min(1,Number(level)||0)), time=t*.00118;
+ const p=[],paths=[];
+ const sample=(a,k)=> {
+   // More articulated travelling interference: 4 lobes, 7 and 11 harmonics.
+   // Smooth bounded radial mapping avoids clipping or crossing the instrument.
+   const ripple=.65*Math.sin(a*4+time*1.17+k*.49)+.41*Math.sin(a*7-time*.82+k*.67)+.23*Math.cos(a*11+time*1.31-k*.44)+.13*Math.sin(a*2-time*.51);
+   const radius=R+unit*(.005+e*.035)*Math.tanh(ripple*1.42)+unit*(k-2.5)*(.002+e*.0022);
+   return [cx+radius*Math.cos(a),cy+radius*Math.sin(a)];
+ };
+ if(e>.002)for(let k=0;k<6;k++){
+  const line=[];for(let j=0;j<=160;j++)line.push(sample(j/160*tau,k));
+  paths.push({line,alpha:(k===2||k===3?.92:.32)*e,weight:k===2||k===3?1.75:.92});
+ }
+ if(e>.002)for(let i=0;i<1500;i++){
+  const a=(i*2.399963229728653+time*(i%5===0?.2:.045))%tau,k=(i%11)*.48;
+  const [x,y]=sample(a,k),rad=unit*(.00105+(i%13===0?.0018:0)+e*.0006);
+  const brightness=.26+.63*(.5+.5*Math.sin(i*1.771+time*.8));
+  p.push({x,y,r:rad,alpha:brightness*e,white:i%23===0});
+ }
+ return {cx,cy,unit,R,e,paths,p};
+}
+// Orthographic globe. Tilted axis, one turn every 22 s; dim the far side.
+function globe(cx,cy,u,t,e){
+ const tau=2*Math.PI,phase=t*tau/22000,r=u*(.194+.005*e);
+ const tilt=.31+.08*Math.sin(t*.00042),ct=Math.cos(tilt),st=Math.sin(tilt);
+ ctx.save();ctx.translate(cx,cy);ctx.rotate(-.23);
+ const point=(lat,lon)=>{
+  const c=Math.cos(lat),y=Math.sin(lat),z=c*Math.cos(lon);
+  return [r*c*Math.sin(lon),r*(ct*y-st*z),st*y+ct*z];
+ };
+ function grid(latitude,index,count){
+  const fixed=latitude?index*Math.PI/10:phase+index*tau/12;
+  const at=i=>latitude?point(fixed,phase+i*tau/count):point(Math.PI*(i/count-.5),fixed);
+  let prev=at(0);
+  for(let i=1;i<=count;i++){
+   const q=at(i),front=Math.max(0,(prev[2]+q[2])*.5);
+   ctx.globalAlpha=.075+front*(.52+.13*e);
+   ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(q[0],q[1]);ctx.stroke();
+   if(i%4===0&&front>0){
+    ctx.globalAlpha=front*.95;ctx.beginPath();ctx.arc(q[0],q[1],u*(.0015+.0017*front),0,tau);ctx.fill();
+   }
+   prev=q;
+  }
+ }
+ ctx.lineCap='round';ctx.lineWidth=u*.00165;ctx.strokeStyle='#39baff';ctx.fillStyle='#b1f5ff';
+ for(let j=-4;j<=4;j++)grid(true,j,72);
+ for(let j=0;j<12;j++)grid(false,j,32);
+ ctx.restore();
+}
+// Three independent, bounded angular tracks; no radial growth.
+function dialMotion(t){const sec=Number.isFinite(t)?t/1000:0;return {outer:sec*.047,mid:-sec*.079,inner:sec*.028,light:.76+.10*Math.sin(sec*.48),spark:sec*.095}}
+// Previous published Nexo IA waveform: raw time-domain samples, shifted
+// secondary path, mirrored 48-spectrum bins. Same signal math, not sine-only.
+function previousSignal(samples,bands,rms){const audible=rms>.004,n=120,d=[],back=[],spectrum=[];for(let i=0;i<=n;i++){const at=Math.floor(i*(samples.length-1)/n),v=audible?samples[at]:0,shifted=audible?samples[(at+57)%samples.length]:0;const envelope=Math.sin(Math.PI*i/n)**.42,px=i*10;d.push([px,190+Math.max(-105,Math.min(105,v*470))*envelope]);back.push([px,190+Math.max(-85,Math.min(85,shifted*330))*envelope])}
+for(let i=0;i<48;i++){const half=24,step=i<half?i:47-i,bin=2+Math.round(Math.pow(step/Math.max(1,half-1),1.6)*74),amp=audible?(bands[Math.min(bands.length-1,bin)]/255)*Math.min(1,rms*20):0;spectrum.push([30+i*1140/47,2+amp*108])}return {d,back,spectrum}}
+function render(t,g){
+ const {cx,cy,unit,R,e,paths,p}=g;ctx.clearRect(0,0,w,h);
+ const bg=ctx.createRadialGradient(cx,cy,unit*.03,cx,cy,unit*.67);bg.addColorStop(0,'#102e55');bg.addColorStop(.36,'#082448');bg.addColorStop(1,'#031329');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+ const halo=ctx.createRadialGradient(cx,cy,R*.68,cx,cy,R*1.38);halo.addColorStop(0,'#119fff00');halo.addColorStop(.48,'#0a82ff1b');halo.addColorStop(.7,'#0c69ed0d');halo.addColorStop(1,'#0c69ed00');ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);
+ if(showLine){
+  // Exact prior Nexo IA signal equations and colors, fitted horizontally.
+  const input=signalData||quiet;
+  const signal=previousSignal(input.samples,input.bands,input.rms);
+  const half=Math.min(w*.48,unit*.82),ys=unit*.00142;
+  const mapX=x=>cx-half+x*half*2/1200,mapY=y=>cy+(y-190)*ys;
+  const fade=color=>{
+   const ink=ctx.createLinearGradient(cx-half,0,cx+half,0);
+   for(const [k,a] of [[0,0],[.05,.08],[.12,.55],[.22,1],[.78,1],[.88,.55],[.95,.08],[1,0]])
+    ink.addColorStop(k,'rgba('+color+','+a+')');
+   return ink;
+  };
+  ctx.save();ctx.strokeStyle=fade('47,121,209');ctx.globalAlpha=.06+.57*e;
+  for(const [x,h] of signal.spectrum){ctx.lineWidth=Math.max(.8,unit*.0017);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(mapX(x),mapY(190-h));ctx.lineTo(mapX(x),mapY(190+h));ctx.stroke()}
+  const stroke=(pts,color,alpha,l)=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(mapX(x),mapY(y)):ctx.moveTo(mapX(x),mapY(y)));ctx.globalAlpha=alpha;ctx.strokeStyle=fade(color);ctx.lineWidth=Math.max(.7,l*unit/650);ctx.stroke()};
+  stroke(signal.d,'21,85,185',.035+.405*e,7);stroke(signal.back,'33,107,220',.05+.83*e,1.8);stroke(signal.d,'98,194,255',.16+.77*e,2.3);
+  ctx.restore();
+ }
+ // Organic external sound effect only. Fade exactly with RMS envelope.
+ if(e>.002)for(const {line,alpha,weight} of paths){ctx.beginPath();line.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle='rgba(64,191,255,'+alpha+')';ctx.lineWidth=weight*unit/650;ctx.shadowColor='#219dff';ctx.shadowBlur=unit*.008;ctx.stroke();ctx.shadowBlur=0}
+ if(e>.002)for(const q of p){ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,Math.PI*2);ctx.fillStyle=q.white?'rgba(222,250,255,'+q.alpha+')':'rgba(60,175,255,'+q.alpha+')';ctx.fill()}
+ // Entire instrument is opaque over the horizontal audio: no trace within its disc.
+ const mask=ctx.createRadialGradient(cx,cy,0,cx,cy,unit*.310);
+ mask.addColorStop(0,'#06152a');mask.addColorStop(1,'#020811');
+ ctx.save();ctx.fillStyle=mask;ctx.beginPath();ctx.arc(cx,cy,unit*.310,0,Math.PI*2);ctx.fill();ctx.restore();
+ // Uniform scale only for the statically circular instrument.
+ ctx.save();ctx.translate(cx,cy);ctx.scale(.85,.85);ctx.translate(-cx,-cy);
+ // Fixed, luminous HUD: all precise circles remain undeformed, including in speech.
+ function arc(r,a,b,color,l,glow=0){ctx.beginPath();ctx.arc(cx,cy,unit*r,a,b);ctx.strokeStyle=color;ctx.lineWidth=unit*l;ctx.shadowColor='#1ea9ff';ctx.shadowBlur=unit*glow*(.68+.32*e);ctx.stroke();ctx.shadowBlur=0}
+ const tau=Math.PI*2,m=dialMotion(t);
+ arc(.348,0,tau,'#1762bcaa',.0025,.006);
+ arc(.338,0,tau,'#55b9ffa0',.0012);
+ arc(.318,0,tau,'#2562ab8c',.0013);
+ arc(.301,0,tau,'#115aad90',.0010);
+ arc(.285,0,tau,'#1586da9c',.0019);
+ arc(.262,0,tau,'#47bdff75',.0011);
+ arc(.236,0,tau,'rgba(31,177,255,'+m.light+')',.0055,.023);
+ arc(.229,0,tau,'#c3fbffde',.0023,.008);
+ arc(.218,0,tau,'#52bbff99',.0010);
+ for(let i=0;i<9;i++){const a=i*tau/9+.095;arc(.348,a+m.outer,a+m.outer+.37,i%2===0?'#4cbaff':'#1767be',.0065,.016);arc(.337,a+m.outer+.045,a+m.outer+.26,'#94dfffaf',.0018,.003);arc(.286,a+m.mid+.05,a+m.mid+.35,'#499effde',.0048,.008);arc(.257,a+m.inner+.18,a+m.inner+.38,'#33adfc9c',.0022,.004)}
+ for(let i=0;i<108;i++){const a=i*tau/108+m.mid,ra=unit*.312,rb=unit*(i%9===0?.296:.305);ctx.beginPath();ctx.moveTo(cx+ra*Math.cos(a),cy+ra*Math.sin(a));ctx.lineTo(cx+rb*Math.cos(a),cy+rb*Math.sin(a));ctx.strokeStyle=i%9===0?'#92d9fff0':'#2d79bc9d';ctx.lineWidth=unit*(i%9===0?.0018:.001);ctx.stroke()}
+ for(let i=0;i<45;i++){const a=i*tau/45+m.inner,r=unit*.271,xx=cx+r*Math.cos(a),yy=cy+r*Math.sin(a);ctx.save();ctx.translate(xx,yy);ctx.rotate(a+Math.PI/2);ctx.strokeStyle=i%5===0?'#72e0ffe0':'#357ebeae';ctx.lineWidth=unit*.0008;ctx.strokeRect(-unit*.007,-unit*.004,unit*.014,unit*.008);ctx.restore()}
+ for(let i=0;i<6;i++){const a=i*tau/6+.32+m.spark,xx=cx+unit*.348*Math.cos(a),yy=cy+unit*.348*Math.sin(a),rg=ctx.createRadialGradient(xx,yy,0,xx,yy,unit*.032);rg.addColorStop(0,'rgba(239,255,255,'+(.60+.28*e)+')');rg.addColorStop(.12,'rgba(68,211,255,'+(.50+.35*e)+')');rg.addColorStop(.4,'rgba(22,138,255,'+(.19+.1*e)+')');rg.addColorStop(1,'#147dff00');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(xx,yy,unit*.032,0,tau);ctx.fill()}
+ for(let i=0;i<3;i++){const a=m.spark+i*tau/3;arc(.337,a,a+.075,'#a5e9ffed',.0028,.012)}
+ const core=ctx.createRadialGradient(cx-unit*.07,cy-unit*.065,0,cx,cy,unit*.217);core.addColorStop(0,'#092749');core.addColorStop(.68,'#04152e');core.addColorStop(1,'#020914');ctx.fillStyle=core;ctx.beginPath();ctx.arc(cx,cy,unit*.217,0,tau);ctx.fill();
+ // Small original digital specks embedded in the dark center, independent of voice.
+ for(let i=0;i<95;i++){const r=unit*.199*Math.sqrt((i+.5)/95),a=i*2.399963;ctx.fillStyle=i%7===0?'#94dfff70':'#1d6ba84a';ctx.fillRect(cx+r*Math.cos(a),cy+r*Math.sin(a),unit*.0012,unit*.0012)}
+ globe(cx,cy,unit,t,e);
+ const veil=ctx.createLinearGradient(0,cy-unit*.073,0,cy+unit*.073);
+ veil.addColorStop(0,'#04152e00');veil.addColorStop(.35,'#04152ee0');veil.addColorStop(.65,'#04152ee0');veil.addColorStop(1,'#04152e00');
+ ctx.fillStyle=veil;ctx.fillRect(cx-unit*.20,cy-unit*.073,unit*.40,unit*.146);
+ // Same-line wordmark; draw above the signal with contrasting identity red.
+ ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';
+ const left='NEXO',right='ECO',gap=unit*.018,wl=ctx.measureText(left).width;ctx.font='italic 700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';const wr=ctx.measureText(right).width,x=cx-(wl+gap+wr)/2;ctx.font='700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';
+ ctx.shadowColor='#1a83dc';ctx.shadowBlur=unit*.011;ctx.fillStyle='#f3feff';ctx.fillText(left,x,cy);ctx.shadowBlur=0;
+ ctx.font='italic 700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';ctx.fillStyle='#cf3440';ctx.fillText(right,x+wl+gap,cy);ctx.restore();
+}
+
+ function allowed(){return !broken&&!document.hidden&&!closed}
+ function fit(){const nw=canvas.clientWidth||canvas.getBoundingClientRect?.().width||0,nh=canvas.clientHeight||canvas.getBoundingClientRect?.().height||0;if(nw<=0||nh<=0)return false;const nd=Math.min(window.devicePixelRatio||1,1.5,1600/nw,2000/nh);if(w!==nw||h!==nh||nd!==dpr){w=nw;h=nh;dpr=nd;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));ctx.setTransform(dpr,0,0,dpr,0,0)}return true}
+ function pause(){if(frame)cancelAnimationFrame(frame);frame=0;last=0;amplitude=0;signalData=null}
+ function cancelExit(){if(exitTimer)clearTimeout(exitTimer);exitTimer=0}
+ function stop(){pause();cancelExit();document.documentElement.classList.remove('ia-modern')}
+
+ function fallback(){broken=true;stop();failVisual()}
+ function pulse(t){frame=0;if(!allowed()){sync();return}try{if(t-last>=33||!last){last=t;if(fit()){const target=signalData?Math.max(0,Math.min(1,(signalData.rms-.009)*16)):0;amplitude+=(target-amplitude)*(target>amplitude?.48:.16);if(amplitude<.002)amplitude=0;render(t,geometry(t,amplitude,w,h));draws++}}frame=requestAnimationFrame(pulse)}catch{fallback()}}
+ function sync(){if(!allowed()){stop();return false}cancelExit();if(frame)return true;try{if(!ctx)ctx=canvas.getContext?.('2d',{alpha:false});if(!ctx){fallback();return false}document.documentElement.classList.add('ia-modern');if(fit()){render(performance.now(),geometry(performance.now(),amplitude,w,h));draws++}frame=requestAnimationFrame(pulse);return true}catch{fallback();return false}}
+ function feed(x,rms){if(!allowed()||!sync())return false;signalData={samples:x.samples,bands:x.bands,rms};return true}
+ function reset(){signalData=null;amplitude=0}
+ return {sync,stop,feed,reset,active:()=>!!frame,draws:()=>draws,level:()=>amplitude};
+})();
+const btn=$('activate'),setup=$('setup'),notice=$('notice');
+function setSetup(msg=''){setup.hidden=false;notice.textContent=msg;btn.disabled=false}
+function release(msg=''){let x=session;session=null;if(x){clearInterval(x.timer);try{x.source?.disconnect();x.analyser?.disconnect();x.silent?.disconnect()}catch{}x.capture?.getTracks().forEach(t=>{t.onended=null;t.stop()});x.ctx?.close().catch(()=>{})}modernIA.reset();if(!closed)setSetup(msg)}
+function sample(x){if(session!==x||closed)return;try{x.analyser.getFloatTimeDomainData(x.samples);x.analyser.getByteFrequencyData(x.bands);let sum=0;for(const v of x.samples)sum+=v*v;modernIA.feed(x,Math.sqrt(sum/x.samples.length))}catch{release('Se interrumpió la señal. Vuelve a activarla.')}}
+async function activate(){if(session||closed)return;const x={};session=x;btn.disabled=true;notice.textContent='Selecciona la pestaña de ChatGPT y marca compartir audio.';
+try{if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Abre esta pantalla en Chrome de Mac o PC.');
+x.ctx=new AudioContext();const resumed=x.ctx.resume();resumed.catch(()=>{});
+const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
+if(session!==x||closed){capture.getTracks().forEach(t=>t.stop());return}x.capture=capture;const v=capture.getVideoTracks()[0],a=capture.getAudioTracks()[0];
+if(v?.getSettings().displaySurface!=='browser'||!a)throw Error('Selecciona una pestaña y marca compartir audio.');
+if(a.getSettings().suppressLocalAudioPlayback===true)throw Error('Chrome silenció la pestaña original. Vuelve a conectar.');
+for(const t of capture.getTracks())t.onended=()=>{if(session===x)release('La captura terminó. Vuelve a activar Nexo.')};
+await resumed;if(session!==x||closed)return;if(x.ctx.state!=='running')throw Error('No se habilitó el analizador de audio.');
+x.source=x.ctx.createMediaStreamSource(new MediaStream([a]));x.analyser=x.ctx.createAnalyser();x.analyser.fftSize=1024;x.analyser.smoothingTimeConstant=.72;x.silent=x.ctx.createGain();x.silent.gain.value=0;x.source.connect(x.analyser);x.analyser.connect(x.silent);x.silent.connect(x.ctx.destination);
+x.samples=new Float32Array(x.analyser.fftSize);x.bands=new Uint8Array(x.analyser.frequencyBinCount);if(!document.hidden&&!modernIA.sync())throw Error('No se pudo iniciar la animación.');setup.hidden=true;notice.textContent='';x.timer=setInterval(()=>sample(x),40);sample(x);
+}catch(e){if(session===x)release(e?.name==='NotAllowedError'?'Permiso cancelado. Pulsa Activar Nexo para volver a intentar.':e?.message||'No se pudo conectar el audio.')}}
+btn.addEventListener('click',()=>void activate());
+document.addEventListener('visibilitychange',()=>modernIA.sync());
+window.addEventListener('pagehide',()=>{closed=true;release();modernIA.stop()});
+window.addEventListener('pageshow',()=>{closed=false;modernIA.sync();if(!session)setSetup('')});
+modernIA.sync();
+</script></body></html>

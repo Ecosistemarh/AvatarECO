@@ -1,5 +1,5 @@
 <!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nexo · Prueba en vivo</title><script>{const q=new URLSearchParams(location.search);if(q.get('projection')==='1')document.documentElement.classList.add('projection-mode','projection-emergency');else if(q.get('console')!=='1'&&q.get('direct')!=='1')document.documentElement.classList.add('local-stage','projection-emergency');}</script>
+<title>Nexo · Prueba en vivo</title><script>{const q=new URLSearchParams(location.search);if(q.get('projection')==='1')document.documentElement.classList.add('projection-mode','projection-emergency');else if(!q.has('console')&&!q.has('direct')&&!q.has('presenter'))document.documentElement.classList.add('operator-default');else if(q.get('console')!=='1'&&q.get('direct')!=='1')document.documentElement.classList.add('local-stage','projection-emergency');}</script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:#111a21;color:#e8edf1;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
@@ -94,6 +94,7 @@ details .stats{font-size:11px}
 .production-switch{font-size:11px!important;width:auto!important;padding:0 7px;min-width:76px!important}
 .production-switch[hidden],#productionPanel[hidden]{display:none!important}
 #productionPanel{position:absolute;right:0;top:0;bottom:0;width:350px;z-index:10;background:#f7f5f3;color:#332b29;box-shadow:-8px 0 30px #30262218;display:flex;flex-direction:column;padding:20px 18px;gap:13px;overflow-y:auto}
+#operatorPreview{display:block;width:100%;max-height:160px;aspect-ratio:16/9;object-fit:contain;background:#031329;border-radius:12px;flex-shrink:0}#operatorPreview[hidden]{display:none!important}
 #productionPanel h2{font-size:20px;margin:0;color:#3e2927}#productionPanel p{font-size:12px;line-height:1.45;margin:0;color:#665b57}
 #productionPanel .projection-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #productionPanel button{font:600 13px system-ui;color:#574842;border:1px solid #ddceca;background:#fff;border-radius:11px;padding:10px 12px;min-height:40px}
@@ -319,7 +320,7 @@ html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localCon
 <div id="localSceneStatus" class="local-scene-only" role="status">Fuera de escena</div><div id="status" class="status" role="status" aria-live="polite">Preparado para la prueba</div>
 <details><summary>Detalles</summary><div class="stats" id="stats">Sin sesión activa</div><small>Ambos modos analizan únicamente la señal de audio local y mantienen la voz directa de ChatGPT. No graban ni transmiten audio. Desconecta al terminar; la llamada de ChatGPT se cierra aparte. Comparte solo con consentimiento de quienes participen.</small></details></div>
 <aside id="productionPanel" hidden aria-label="Consola de producción">
- <div class="projection-head"><h2>Producción · Nexo</h2><button id="closeProduction" type="button" aria-label="Cerrar consola">Cerrar</button></div>
+ <div class="projection-head"><h2>Producción · Nexo</h2><button id="closeProduction" type="button" aria-label="Cerrar consola">Cerrar</button></div><canvas id="operatorPreview" width="640" height="360" role="img" aria-label="Vista fija de Nexo ECO" hidden></canvas>
  <p>Control de escena. Abre la proyección y prepara la captura de voz antes de arrastrarla a la TV; después usa pantalla completa en esa ventana.</p>
  <button id="openProjection" class="primary" type="button">Abrir ventana de proyección</button>
  <div id="projectionStatus" class="operator-state" role="status" aria-live="polite">Proyección no conectada</div>
@@ -328,7 +329,7 @@ html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localCon
  <button id="voiceAction" type="button" disabled>Preparar captura de voz</button>
  <div id="projectionAudioStatus" role="status">Voz sin conectar</div><meter id="projectionAudioMeter" min="0" max="1" value="0" aria-label="Señal de voz capturada en la proyección"></meter>
  <p class="voice-instructions"><strong>Voz y micrófono:</strong> prepara la captura en la ventana de proyección y selecciona únicamente la pestaña de ChatGPT con audio. La voz original y el micrófono se controlan en la llamada de ChatGPT. Entrada/salida no corta la captura.</p>
- <p>Si se pierde comunicación con esta consola, la proyección se queda en blanco. Al reconectar, vuelve a pulsar Entrada a escena.</p>
+ <p id="projectionSafetyInfo">Si se pierde comunicación con esta consola, la proyección se queda en blanco. Al reconectar, vuelve a pulsar Entrada a escena.</p>
 </aside>
  <section id="projectionSetup"><div class="setup-card"><h2>Preparar voz de Nexo</h2><p>Antes de mover esta ventana a la TV, pulsa Conectar y selecciona únicamente la pestaña de Chrome con la llamada de ChatGPT, marcando compartir audio.</p><button id="projectionCapture" type="button">Conectar captura de voz</button><p id="projectionSetupStatus" role="status">Preparado para conectar</p><p>Al conectar, la ventana quedará blanca y la consola podrá dar entrada a escena. La voz directa sigue en ChatGPT.</p></div></section>
 </main>
@@ -573,7 +574,7 @@ function render(t,g){
  ctx.font='italic 700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';ctx.fillStyle='#cf3440';ctx.fillText(right,x+wl+gap,cy);ctx.restore();
 }
 
- function allowed(){return !legacy&&!broken&&character.value==='ia'&&!document.hidden&&!$('presentation').classList.contains('production')&&new URLSearchParams(location.search).get('console')!=='1'&&(!sceneMode()||localVisible())}
+ function allowed(){return !legacy&&!broken&&character.value==='ia'&&!document.documentElement.classList.contains('operator-default')&&!document.hidden&&!$('presentation').classList.contains('production')&&new URLSearchParams(location.search).get('console')!=='1'&&(!sceneMode()||localVisible())}
  function fit(){const nw=canvas.clientWidth||canvas.getBoundingClientRect?.().width||0,nh=canvas.clientHeight||canvas.getBoundingClientRect?.().height||0;if(nw<=0||nh<=0)return false;const nd=Math.min(window.devicePixelRatio||1,1.5,1600/nw,2000/nh);if(w!==nw||h!==nh||nd!==dpr){w=nw;h=nh;dpr=nd;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));ctx.setTransform(dpr,0,0,dpr,0,0)}return true}
  function pause(){if(frame)cancelAnimationFrame(frame);frame=0;last=0;amplitude=0;signalData=null}
  function cancelExit(){if(exitTimer)clearTimeout(exitTimer);exitTimer=0}
@@ -585,7 +586,8 @@ function render(t,g){
  function sync(){if(!allowed()){if(exiting())freezeExit();else stop();return false}cancelExit();if(frame)return true;try{if(!ctx)ctx=canvas.getContext?.('2d',{alpha:false});if(!ctx){fallback();return false}document.documentElement.classList.add('ia-modern');if(fit()){render(performance.now(),geometry(performance.now(),amplitude,w,h));draws++}frame=requestAnimationFrame(pulse);return true}catch{fallback();return false}}
  function feed(x,rms){if(!allowed()||!sync())return false;signalData={samples:x.samples,bands:x.bands,rms};return true}
  function reset(){signalData=null;amplitude=0}
- return {sync,stop,feed,reset,active:()=>!!frame,draws:()=>draws,level:()=>amplitude};
+ function snapshot(target){const old={ctx,w,h,dpr,signalData};try{const view=target.getContext('2d',{alpha:false});if(!view)return false;ctx=view;w=target.width;h=target.height;dpr=1;signalData=null;ctx.setTransform(1,0,0,1,0,0);render(0,geometry(0,0,w,h));return true}catch{return false}finally{({ctx,w,h,dpr,signalData}=old)}}
+ return {sync,stop,feed,reset,snapshot,active:()=>!!frame,draws:()=>draws,level:()=>amplitude};
 })();
 function displayCharacter(){modernIA.stop();screen.classList.remove('ia','animated','three');screen.classList.add(character.value==='3d'?'three':character.value==='animado'?'animated':'ia');selectAnimated(character.value==='animado'&&!$('presentation').classList.contains('production')&&(!localStage()||localVisible()));stopThree(true);if(character.value==='3d'&&!projectionMode&&(!localStage()||localVisible())&&!$('presentation').classList.contains('production')&&new URLSearchParams(location.search).get('console')!=='1')startThree();modernIA.sync()}
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
@@ -633,8 +635,9 @@ function drawSignal(x,rms){
 }
 function resetIA(){modernIA.reset();threeSignal(0);bottleTarget=0;resetSignal();screen.classList.remove('connected','speaking');iaHud.style.setProperty('--level','0');iaCaption.textContent='SIN CONEXIÓN';for(const bar of iaBars)bar.style.strokeOpacity='.26'}
 // Ensayo IA: la consola mide RMS. La ventana de escena recibe solo intensidad cuantizada.
-const levelTrial=new URLSearchParams(location.search).get('niveles')==='1';
+const levelTrial=new URLSearchParams(location.search).get('niveles')!=='0';
 const consoleLevels=()=>levelTrial&&production&&character.value==='ia';
+const continuousIA=()=>levelTrial&&projectionMode&&character.value==='ia';
 let levelSeq=0,lastLevel=0,quietTimer=0,illustration;
 function sendLevel(rms){
  const value=Math.round(Math.min(1,rms*10)*255);
@@ -695,31 +698,32 @@ function makeSession(){const bytes=new Uint8Array(16);crypto.getRandomValues(byt
 function validState(m){return m&&m.protocol===PROTO&&m.type==='state'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>0&&Number.isSafeInteger(m.revision)&&m.revision>=0&&['show','hide','white','prepare','stop'].includes(m.command)&&isLocalMode(m.mode)}
 function validAck(m){return m&&m.protocol===PROTO&&m.type==='ack'&&validSession(m.id)&&validSession(m.epoch)&&Number.isSafeInteger(m.epochVersion)&&m.epochVersion>=1&&Number.isSafeInteger(m.seq)&&m.seq>=0&&['visible','hidden','white','setup'].includes(m.visual)&&['idle','pending','ready','error'].includes(m.capture)&&Number.isFinite(m.signal)&&m.signal>=0&&m.signal<=1&&typeof m.rendererError==='boolean'&&['','NO_WEBGL','SHADER','INIT','RENDER','CONTEXT_LOST'].includes(m.rendererReason)&&m.rendererError===!!m.rendererReason}
 const rootEl=document.documentElement, panel=$('productionPanel'), originalControls=$('localControls');
-const controlHome=originalControls.parentNode, slot=$('productionSlot');
+const controlHome=originalControls.parentNode, slot=$('productionSlot'), startedLocal=localStage();
 let production=false, peer=null, peerId='', sequence=0, revision=0, command='white', peerReady=false, ackAt=0, ackSeq=0, ackVisual='white', openedAt=0, projectionStatusText='',peerEpoch='',peerEpochVersion=0,peerCapture='idle',captureError='';
 let sourcePeer=projectionMode?window.opener:null, sourceId=projectionMode?new URLSearchParams(location.hash.slice(1)).get('session'):null;
 let receiveSeq=0,lastRevision=-1,receiveAt=0,latchRev=-1,applied='white',projectionTimer=0,sourceEpoch=projectionMode?makeSession():'',sourceEpochVersion=projectionMode?1:0;
 function setProjectStatus(message,kind=''){if(projectionStatusText!==message){projectionStatusText=message;$('projectionStatus').textContent=message}$('projectionStatus').className='operator-state'+(kind?' '+kind:'');}
 function canProject(){return !!peer&&!peer.closed&&peerReady&&Date.now()-ackAt<=PEER_TTL}
-function updateProjectButtons(){const enabled=canProject();
+function updateOperatorPreview(){const p=$('operatorPreview');p.hidden=!consoleLevels();if(!p.hidden&&!p.dataset.drawn&&modernIA.snapshot(p))p.dataset.drawn='1';}
+function updateProjectButtons(){const enabled=canProject(),always=consoleLevels();updateOperatorPreview();$('projectionSafetyInfo').textContent=always?'Nexo permanece visible. Si se pierde la señal de voz, la esfera continúa en reposo.':'Si se pierde comunicación con esta consola, la proyección se queda en blanco. Al reconectar, vuelve a pulsar Entrada a escena.';
  if(levelTrial){
   peerCapture=consoleLevels()?(s?.ready?'ready':s?'pending':'idle'):peerCapture;
   if(consoleLevels()&&!panel.dataset.level){
    const info=panel.querySelector('.voice-instructions');
    info.dataset.original=info.innerHTML;panel.dataset.level='1';
-   info.textContent='Ensayo IA · Captura aquí solo la pestaña de ChatGPT con audio. Mantén la consola visible en el Mac. La proyección recibe solo niveles de voz.';
+   info.textContent='Captura aquí la pestaña de ChatGPT con audio. Mantén esta consola visible. Solo la ventana de proyección se anima.';
    $('projectionAudioMeter').setAttribute('aria-label','Nivel en consola');
   }else if(!consoleLevels()&&panel.dataset.level){
    const info=panel.querySelector('.voice-instructions');info.innerHTML=info.dataset.original;delete panel.dataset.level;
    $('projectionAudioMeter').setAttribute('aria-label','Señal de voz capturada en la proyección');
   }
  }
- $('projectionEnter').disabled=!enabled;$('projectionExit').disabled=!enabled;$('projectionWhite').disabled=!(peer&&!peer.closed);$('voiceAction').disabled=!enabled||peerCapture==='pending';$('voiceAction').textContent=peerCapture==='ready'?'Detener captura de voz':peerCapture==='pending'?'Captura en preparación…':'Preparar captura de voz';if(production)character.disabled=peerCapture==='ready'||peerCapture==='pending'}
-function setProduction(enabled){if(enabled&&s)stop(s);production=enabled;panel.hidden=!enabled;$('presentation').classList.toggle('production',enabled);if(enabled){modernIA.stop();selectAnimated(false);stopThree(true);slot.appendChild(originalControls);updateProjectButtons()}else{controlHome.appendChild(originalControls);character.disabled=false;displayCharacter();setCallState(false)}}
+ $('projectionEnter').disabled=always||!enabled;$('projectionExit').disabled=always||!enabled;$('projectionWhite').disabled=always||!(peer&&!peer.closed);$('voiceAction').disabled=!enabled||peerCapture==='pending';$('voiceAction').textContent=peerCapture==='ready'?'Detener captura de voz':peerCapture==='pending'?'Captura en preparación…':'Preparar captura de voz';if(production)character.disabled=peerCapture==='ready'||peerCapture==='pending'}
+function setProduction(enabled){if(enabled&&s)stop(s);rootEl.classList.remove('operator-default');production=enabled;panel.hidden=!enabled;rootEl.classList.toggle('local-stage',!enabled&&startedLocal);rootEl.classList.remove('local-controls-hidden');$('presentation').classList.toggle('production',enabled);if(enabled){modernIA.stop();selectAnimated(false);stopThree(true);slot.appendChild(originalControls);updateProjectButtons()}else{controlHome.appendChild(originalControls);character.disabled=false;displayCharacter();setCallState(false)}}
 function postToPeer(){if(!peer||peer.closed||!validSession(peerId)||!validSession(peerEpoch))return;const m={protocol:PROTO,type:'state',id:peerId,epoch:peerEpoch,epochVersion:peerEpochVersion,seq:++sequence,revision,command,mode:character.value};try{peer.postMessage(m,projectionOrigin)}catch{}}
-function setCommand(next){if(!['show','hide','white','prepare','stop'].includes(next))return;if(['show','prepare','stop'].includes(next)&&!canProject())return;command=next;revision++;postToPeer();if(next==='show')setProjectStatus('Entrada enviada · esperando confirmación');else if(next==='hide')setProjectStatus('Salida enviada · esperando confirmación');else if(next==='prepare')setProjectStatus('Preparación enviada · abre la ventana de proyección');else if(next==='stop')setProjectStatus('Detención enviada · esperando confirmación');else setProjectStatus('Blanco enviado · esperando confirmación')}
-function openProjection(){if(peer&&!peer.closed){peer.focus();return}if(s?.levelOnly)stop(s);peerReady=false;command='white';ackAt=0;ackSeq=0;revision=0;sequence=0;ackVisual='white';peerEpoch='';peerEpochVersion=0;peerCapture='idle';openedAt=Date.now();peerId=makeSession();const u=new URL(location.href);u.search='?projection=1&v='+encodeURIComponent(PROJECTION_BUILD)+(levelTrial?'&niveles=1':'')+'&t='+Date.now()+(new URLSearchParams(location.search).get('hands')==='0'?'&hands=0':'')+(new URLSearchParams(location.search).get('ia')==='legacy'?'&ia=legacy':'');u.hash='session='+peerId;peer=window.open(u.href,'NexoProjection_'+peerId,'popup,width=700,height=950');if(!peer){setProjectStatus('Chrome bloqueó la ventana emergente. Permite ventanas de este sitio e intenta de nuevo.','error');peerId='';updateProjectButtons();return}setProjectStatus('Abriendo proyección blanca…');postToPeer();updateProjectButtons()}
-function applyVisual(cmd){rootEl.classList.remove('projection-setup');if(cmd==='show'){if(character.value==='3d'&&!startThree()){rootEl.classList.add('projection-emergency');applied='white';return}rootEl.classList.remove('projection-emergency','projection-exiting');rootEl.classList.add('projection-visible');applied='visible'}else if(cmd==='hide'){const wasVisible=applied==='visible';if(character.value==='3d'&&wasVisible&&threeVisible){threeWalk={kind:'hide',at:performance.now()};threeHideDeadline=threeWalk.at+1080;queueThree()}rootEl.classList.remove('projection-visible','projection-emergency');rootEl.classList.toggle('projection-exiting',wasVisible);applied='hidden'}else{stopThree();rootEl.classList.add('projection-emergency');rootEl.classList.remove('projection-visible','projection-exiting');applied='white';if(cmd==='prepare'&&!s?.ready){rootEl.classList.add('projection-setup');applied='setup';$('projectionCapture').disabled=!!s&&!s.ready;$('projectionSetupStatus').textContent=captureError||'Preparado para conectar'}if(cmd==='stop'&&s)stop(s)}modernIA.sync()}
+function setCommand(next){if(!['show','hide','white','prepare','stop'].includes(next))return;if(consoleLevels()&&next!=='stop')next='show';if(['show','prepare','stop'].includes(next)&&!canProject())return;command=next;revision++;postToPeer();if(next==='show')setProjectStatus('Entrada enviada · esperando confirmación');else if(next==='hide')setProjectStatus('Salida enviada · esperando confirmación');else if(next==='prepare')setProjectStatus('Preparación enviada · abre la ventana de proyección');else if(next==='stop')setProjectStatus('Detención enviada · esperando confirmación');else setProjectStatus('Blanco enviado · esperando confirmación')}
+function openProjection(){if(peer&&!peer.closed){peer.focus();return}if(s?.levelOnly)stop(s);peerReady=false;command=consoleLevels()?'show':'white';ackAt=0;ackSeq=0;revision=0;sequence=0;ackVisual='white';peerEpoch='';peerEpochVersion=0;peerCapture='idle';openedAt=Date.now();peerId=makeSession();const u=new URL(location.href);u.search='?projection=1&presenter='+encodeURIComponent(character.value)+'&v='+encodeURIComponent(PROJECTION_BUILD)+(levelTrial?'&niveles=1':'&niveles=0')+'&t='+Date.now()+(new URLSearchParams(location.search).get('hands')==='0'?'&hands=0':'')+(new URLSearchParams(location.search).get('ia')==='legacy'?'&ia=legacy':'');u.hash='session='+peerId;peer=window.open(u.href,'NexoProjection_'+peerId,'popup,width=700,height=950');if(!peer){setProjectStatus('Chrome bloqueó la ventana emergente. Permite ventanas de este sitio e intenta de nuevo.','error');peerId='';updateProjectButtons();return}setProjectStatus(consoleLevels()?'Abriendo proyección Nexo…':'Abriendo proyección blanca…');postToPeer();updateProjectButtons()}
+function applyVisual(cmd){if(continuousIA())cmd='show';rootEl.classList.remove('projection-setup');if(cmd==='show'){if(character.value==='3d'&&!startThree()){rootEl.classList.add('projection-emergency');applied='white';return}rootEl.classList.remove('projection-emergency','projection-exiting');rootEl.classList.add('projection-visible');applied='visible'}else if(cmd==='hide'){const wasVisible=applied==='visible';if(character.value==='3d'&&wasVisible&&threeVisible){threeWalk={kind:'hide',at:performance.now()};threeHideDeadline=threeWalk.at+1080;queueThree()}rootEl.classList.remove('projection-visible','projection-emergency');rootEl.classList.toggle('projection-exiting',wasVisible);applied='hidden'}else{stopThree();rootEl.classList.add('projection-emergency');rootEl.classList.remove('projection-visible','projection-exiting');applied='white';if(cmd==='prepare'&&!s?.ready){rootEl.classList.add('projection-setup');applied='setup';$('projectionCapture').disabled=!!s&&!s.ready;$('projectionSetupStatus').textContent=captureError||'Preparado para conectar'}if(cmd==='stop'&&s)stop(s)}modernIA.sync()}
 
 
 let localControlTimer=0;
@@ -769,7 +773,7 @@ function receiveProjection(e){if(e.origin!==projectionOrigin)return;
   projectAck();return;
  }
  const m=e.data;if(e.source!==peer||!validAck(m)||m.id!==peerId||m.seq>sequence||m.epochVersion<peerEpochVersion||m.seq<ackSeq)return;
- if(m.epochVersion>peerEpochVersion){if(m.visual!=='white')return;peerEpoch=m.epoch;peerEpochVersion=m.epochVersion;ackAt=Date.now();ackSeq=m.seq;peerReady=false;command='white';revision++;openedAt=Date.now();setProjectStatus('Nueva conexión · confirmando blanco');updateProjectButtons();postToPeer();return}
+ if(m.epochVersion>peerEpochVersion){if(m.visual!==(consoleLevels()?'visible':'white'))return;peerEpoch=m.epoch;peerEpochVersion=m.epochVersion;ackAt=Date.now();ackSeq=m.seq;peerReady=false;command=consoleLevels()?'show':'white';revision++;openedAt=Date.now();setProjectStatus(consoleLevels()?'Nueva conexión · confirmando Nexo':'Nueva conexión · confirmando blanco');updateProjectButtons();postToPeer();return}
  if(m.epoch!==peerEpoch||m.seq<=ackSeq)return;
  ackAt=Date.now();ackSeq=m.seq;ackVisual=m.visual;peerReady=true;updateProjectionAudio(m);
  if(command==='prepare'&&m.capture==='ready'){command='white';revision++;postToPeer()}const expected=command==='show'?'visible':command==='hide'?'hidden':command==='prepare'?'setup':'white';
@@ -779,15 +783,16 @@ function receiveProjection(e){if(e.origin!==projectionOrigin)return;
 window.addEventListener('message',receiveProjection);
 if(localStage()){initLocalControls();applyLocalVisual('white');$('localEnter').addEventListener('click',()=>applyLocalVisual('show'));$('localExit').addEventListener('click',()=>applyLocalVisual('hide'));$('localWhite').addEventListener('click',()=>applyLocalVisual('white',character.value!=='ia'))}
 if(projectionMode){
- applyVisual('white');$('projectionCapture').addEventListener('click',()=>{if(applied==='setup'&&!s)void start()});if(sourcePeer&&validSession(sourceId))projectAck();
+ applyVisual(continuousIA()?'show':'white');if(continuousIA())$('screen').addEventListener('click',()=>{if(!document.fullscreenElement)$('presentation').requestFullscreen?.().catch(()=>{})});$('projectionCapture').addEventListener('click',()=>{if(applied==='setup'&&!s)void start()});if(sourcePeer&&validSession(sourceId))projectAck();
  projectionTimer=setInterval(()=>{if(threeHideDeadline&&performance.now()>=threeHideDeadline)finishThreeHide();if(receiveAt&&Date.now()-receiveAt>LOST_MS){latchRev=lastRevision;sourceEpoch=makeSession();sourceEpochVersion++;applyVisual('white');receiveAt=0}if(sourcePeer?.closed){latchRev=lastRevision;applyVisual('white');if(s)stop(s)}if(!receiveAt&&sourcePeer&&!sourcePeer.closed&&validSession(sourceId))projectAck()},200);
 }else{
  $('productionSwitch').addEventListener('click',()=>setProduction(true));$('closeProduction').addEventListener('click',()=>{if(s?.levelOnly)stop(s);if(peer&&!peer.closed){setCommand('stop');try{peer.close()}catch{}peer=null;peerReady=false;peerCapture='idle'}setProduction(false)});
  $('openProjection').addEventListener('click',openProjection);$('projectionEnter').addEventListener('click',()=>setCommand('show'));$('projectionExit').addEventListener('click',()=>setCommand('hide'));$('projectionWhite').addEventListener('click',()=>setCommand('white'));
  $('voiceAction').addEventListener('click',()=>{if(consoleLevels()){if(s)stop(s);else if(canProject())void start();return}if(peerCapture==='ready')setCommand('stop');else setCommand('prepare')});
- if(new URLSearchParams(location.search).get('console')==='1')setProduction(true);
- if(!localStage())projectionTimer=setInterval(()=>{if(!peer)return;if(peer.closed){if(s?.levelOnly)stop(s);peerReady=false;peer=null;command='white';peerCapture='idle';$('projectionAudioStatus').textContent='Voz sin conectar';$('projectionAudioMeter').value=0;setProjectStatus('Proyección cerrada. Abre otra ventana.','error');updateProjectButtons();return}
- if((peerReady&&Date.now()-ackAt>LOST_MS)||(!peerReady&&Date.now()-openedAt>LOST_MS)){if(s?.levelOnly)stop(s);if(command!=='white'){command='white';revision++}peerReady=false;setProjectStatus('Sin confirmación prolongada de proyección. Se solicita blanco; verifica la TV.','error');updateProjectButtons()}else if(peerReady&&Date.now()-ackAt>WARN_MS){setProjectStatus('Comunicación demorada · escena se conserva. Blanco inmediato sigue disponible.','error');updateProjectButtons()}else if(!peerReady&&Date.now()-openedAt>WARN_MS){setProjectStatus('Aún esperando confirmación de la ventana.','error');updateProjectButtons()}
+ character.addEventListener('change',()=>{if(!production)return;command=consoleLevels()?'show':'white';revision++;postToPeer();updateProjectButtons()});
+ if(new URLSearchParams(location.search).get('console')==='1'||rootEl.classList.contains('operator-default'))setProduction(true);
+ projectionTimer=setInterval(()=>{if(!peer)return;if(peer.closed){if(s?.levelOnly)stop(s);peerReady=false;peer=null;command='white';peerCapture='idle';$('projectionAudioStatus').textContent='Voz sin conectar';$('projectionAudioMeter').value=0;setProjectStatus('Proyección cerrada. Abre otra ventana.','error');updateProjectButtons();return}
+ if((peerReady&&Date.now()-ackAt>LOST_MS)||(!peerReady&&Date.now()-openedAt>LOST_MS)){if(!consoleLevels()){if(s?.levelOnly)stop(s);if(command!=='white'){command='white';revision++}}else if(command!=='show'){command='show';revision++;}peerReady=false;setProjectStatus(consoleLevels()?'Sin confirmación de proyección. Verifica la pantalla; Nexo queda en reposo.':'Sin confirmación prolongada de proyección. Se solicita blanco; verifica la TV.','error');updateProjectButtons()}else if(peerReady&&Date.now()-ackAt>WARN_MS){setProjectStatus('Comunicación demorada · escena se conserva. Blanco inmediato sigue disponible.','error');updateProjectButtons()}else if(!peerReady&&Date.now()-openedAt>WARN_MS){setProjectStatus('Aún esperando confirmación de la ventana.','error');updateProjectButtons()}
  postToPeer()},PING_MS);
 }
 window.addEventListener('pagehide',()=>{if(localStage()){applyLocalVisual('white');if(localControlTimer)clearTimeout(localControlTimer);localControlTimer=0}if(projectionMode){applyVisual('white');projectAck()}else if(peer&&!peer.closed){command='white';revision++;postToPeer()}clearInterval(projectionTimer)});

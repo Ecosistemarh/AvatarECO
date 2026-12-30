@@ -256,7 +256,7 @@ class EcoLiveBridge{
   catch(e){this.dropEventAuto();this.emit('voiceError',{reason:'No se pudo limpiar el audio automático'});}
   return true;
  }
- // Desktop UniECO only: same local DSP as event, distinct lifecycle and raw reference.
+ // Independent UniECO presenter, desktop or mobile: same local DSP as event, distinct lifecycle and raw reference.
  syncStandaloneAutoGate(){
   const a=this.standaloneAuto;if(!a)return;
   a.gate.gain.value=!this.standaloneHeld&&!this.floorPending&&!this.standaloneFloorWaiting&&!a.cutPending?1:0;
@@ -288,6 +288,7 @@ class EcoLiveBridge{
    node.addEventListener('processorerror',a.error);ctx.addEventListener?.('statechange',a.state);track.addEventListener?.('ended',a.refEnded,{once:true});
    ref.connect(node,0,1);node.connect(gate);gate.connect(ctx.destination);
    this.standaloneEffective='auto-wait';this.syncStandaloneAutoGate();this.standaloneStatus('Comparando audio original con referencia LiveAvatar');
+   if(this.standaloneOriginal)this.receiveStandaloneAutoTrack(this.standaloneOriginal,epoch);
   }catch(e){
    this.dropStandaloneAuto();if(this.closed||this.voiceEpoch!==epoch)return;
    this.standaloneEffective='avatar';if(v)v.muted=!!this.standaloneHeld;
@@ -327,11 +328,11 @@ class EcoLiveBridge{
   return true;
  }
  // Opt-in only from AvatarECO's independent UniECO presenter, never the classroom.
- configureStandaloneAudio(route,delay,desktopAuto=false){
-  if(this.mode!=='unieco'||(!['avatar','openai'].includes(route)&&!(desktopAuto===true&&route==='auto'))||!Number.isFinite(delay)||delay<.4||delay>3.5)throw Error('Ajuste de audio no válido');
+ configureStandaloneAudio(route,delay,allowAuto=false){
+  if(this.mode!=='unieco'||(!['avatar','openai'].includes(route)&&!(allowAuto===true&&route==='auto'))||!Number.isFinite(delay)||delay<.4||delay>3.5)throw Error('Ajuste de audio no válido');
   if(this.voiceToken&&(!this.standaloneWarm||this.standaloneArmed||this.mic))throw Error('Termina el diálogo antes de cambiar el audio');
   this.standaloneConfigured=true;this.standaloneSelected=route;this.standaloneDelay=delay;
-  if(this.voiceToken){this.dropStandaloneAudio();this.standaloneEffective=route==='openai'?'pending':'avatar';this.standaloneStatus();}
+  if(this.voiceToken){this.dropStandaloneAudio();this.standaloneEffective=route==='auto'?'auto-wait':route==='openai'?'pending':'avatar';this.standaloneStatus();}
  }
  standaloneStatus(reason='',estimate=null){
   if(this.standaloneConfigured)this.emit('standaloneAudioOutput',{selected:this.standaloneSelected,effective:this.standaloneEffective||'avatar',delay:this.standaloneDelay,reason,...(this.standaloneSelected==='auto'?{estimate}:{})});
@@ -354,7 +355,7 @@ class EcoLiveBridge{
  initStandaloneAudio(warm,epoch){
   if(!this.standaloneConfigured||this.mode!=='unieco')return;
   this.clearStandaloneAudio();this.standaloneWarm=warm;this.standaloneEpoch=epoch;this.standaloneHeld=warm;
-  if(this.standaloneSelected==='auto'){if(warm)throw Error('Audio automático exclusivo de escritorio');return this.initStandaloneAuto(epoch);}
+  if(this.standaloneSelected==='auto'){if(warm){this.standaloneEffective='auto-wait';this.standaloneStatus('Esperando permiso de audio');return;}return this.initStandaloneAuto(epoch);}
   this.standaloneEffective=this.standaloneSelected==='openai'?'pending':'avatar';
   this.standaloneStatus();
   if(!warm)this.armStandaloneAudio();
@@ -393,7 +394,10 @@ class EcoLiveBridge{
  }
  receiveStandaloneTrack(track,epoch){
   if(!this.standaloneConfigured||this.mode!=='unieco'||epoch!==this.standaloneEpoch)return;
-  if(this.standaloneSelected==='auto'){this.receiveStandaloneAutoTrack(track,epoch);return;}
+  if(this.standaloneSelected==='auto'){
+   if(this.standaloneAuto){this.receiveStandaloneAutoTrack(track,epoch);return;}
+   if(this.standaloneEffective==='auto-wait')this.standaloneOriginal=track;return;
+  }
   if(this.standaloneEffective==='openai'&&this.standaloneDirect?.track!==track){this.dropStandaloneAudio();this.emit('voiceError',{reason:'Cambió la pista original; vuelve a iniciar'});return;}
   this.standaloneOriginal=track;
   if(this.standaloneArmed&&this.standaloneEffective==='pending')this.prepareStandaloneTrack(track,epoch);
@@ -531,6 +535,12 @@ class EcoLiveBridge{
   if(this.audioRoute==='browser')await ctx.audioWorklet.addModule(new URL('avatar-pcm-worklet.js?v=0.2.4',document.baseURI));
   if(this.closed||this.pc!==pc)throw Error('Cancelado');
   this.mic=stream;
+  if(this.standaloneConfigured&&this.standaloneSelected==='auto'&&!this.standaloneAuto&&this.standaloneEffective==='auto-wait'){
+   if(ctx.state!=='running')await deadline(ctx.resume(),5000,'Audio bloqueado');
+   if(this.closed||this.pc!==pc)throw Error('Cancelado');
+   await this.initStandaloneAuto(this.voiceEpoch);
+   if(this.closed||this.pc!==pc)throw Error('Cancelado');
+  }
   if(this.pendingOutput){this.capture(this.pendingOutput);this.pendingOutput=null}
   await slot.replaceTrack(stream.getAudioTracks()[0]);
   this.armStandaloneAudio();

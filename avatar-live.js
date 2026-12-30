@@ -614,14 +614,14 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  let uniAudioRoute='avatar',uniAudioDelay=.4,uniAudioNotice='Audio LiveAvatar';
  try{const route=localStorage.getItem('AvatarECO.standaloneUniAudioRoute'),delay=Number(localStorage.getItem('AvatarECO.standaloneUniAudioDelay'));if(route==='openai')uniAudioRoute=route;if(delay>=.4&&delay<=3.5)uniAudioDelay=delay;}catch{}
  const uniDesktopAuto=()=>!mobile&&!appEntry&&!legacyMobile;
- let uniDesktopTrial=false;
- function uniAudioChoice(){return uniDesktopAuto()&&uniDesktopTrial?'auto':uniAudioRoute;}
+ let uniDesktopTrial=false,uniMobileTrial=false;
+ function uniAudioChoice(){return (uniDesktopAuto()?uniDesktopTrial:uniMobileTrial)?'auto':uniAudioRoute;}
  function uniAudioSelectionNotice(){uniAudioNotice=uniAudioChoice()==='auto'?'Voz directa OpenAI · automática (ensayo) · respaldo LiveAvatar':uniAudioRoute==='openai'?'Voz directa OpenAI · '+uniAudioDelay.toFixed(1)+' s · respaldo LiveAvatar':'Audio LiveAvatar';}
  function uniAudioLocked(){return closing||!!(run&&(!run.mobile||run.touched));}
- function uniAudioControls(){const lock=uniAudioLocked(),route=q('AudioRoute'),delay=q('AudioDelay');route.disabled=lock;const extra=route.querySelector('option[value=auto]');if(uniDesktopAuto()&&!extra){const o=document.createElement('option');o.value='auto';o.textContent='Voz directa OpenAI · automática (ensayo)';route.append(o);}else if(!uniDesktopAuto()&&extra)extra.remove();route.value=uniAudioChoice();delay.disabled=lock||uniAudioChoice()!=='openai';if(document.activeElement!==delay)delay.value=String(uniAudioDelay);const status=q('AudioStatus'),text=uniAudioNotice+(lock?' · Cambiar al finalizar.':'');if(status.textContent!==text)status.textContent=text;}
- function uniAudioChanged(){if(uniAudioLocked()){uniAudioControls();return;}const selected=q('AudioRoute').value,route=selected==='auto'&&uniDesktopAuto()?'auto':selected==='openai'?'openai':'avatar',d=Number(q('AudioDelay').value),delay=Number.isFinite(d)&&d>=.4&&d<=3.5?Math.round(d*10)/10:uniAudioDelay;
-  try{if(run?.bridge?.mode==='unieco')run.bridge.configureStandaloneAudio(route,delay);}catch{uniAudioControls();return;}
-  if(uniDesktopAuto())uniDesktopTrial=route==='auto';
+ function uniAudioControls(){const lock=uniAudioLocked(),route=q('AudioRoute'),delay=q('AudioDelay');route.disabled=lock;const extra=route.querySelector('option[value=auto]');if(!extra){const o=document.createElement('option');o.value='auto';o.textContent='Voz directa OpenAI · automática (ensayo)';route.append(o);}route.value=uniAudioChoice();delay.disabled=lock||uniAudioChoice()!=='openai';if(document.activeElement!==delay)delay.value=String(uniAudioDelay);const status=q('AudioStatus'),text=uniAudioNotice+(lock?' · Cambiar al finalizar.':'');if(status.textContent!==text)status.textContent=text;}
+ function uniAudioChanged(){if(uniAudioLocked()){uniAudioControls();return;}const selected=q('AudioRoute').value,route=selected==='auto'?'auto':selected==='openai'?'openai':'avatar',d=Number(q('AudioDelay').value),delay=Number.isFinite(d)&&d>=.4&&d<=3.5?Math.round(d*10)/10:uniAudioDelay;
+  try{if(run?.bridge?.mode==='unieco')run.bridge.configureStandaloneAudio(route,delay,true);}catch{uniAudioControls();return;}
+  if(uniDesktopAuto())uniDesktopTrial=route==='auto';else uniMobileTrial=route==='auto';
   if(route==='auto'){uniAudioSelectionNotice();uniAudioControls();return;}
   uniAudioRoute=route;uniAudioDelay=delay;try{localStorage.setItem('AvatarECO.standaloneUniAudioRoute',route);localStorage.setItem('AvatarECO.standaloneUniAudioDelay',String(delay));}catch{}uniAudioSelectionNotice();uniAudioControls();}
  function uniAudioStatus(d){uniAudioNotice=d.selected==='auto'?(d.effective==='auto-openai'?'Voz directa OpenAI · '+(Number.isFinite(d.estimate)?'ajuste '+(d.estimate/1000).toFixed(2)+' s':'sin referencia confirmada'):d.effective==='auto-wait'?'Voz automática · '+d.reason:'Audio LiveAvatar · respaldo'+(d.reason?': '+d.reason:'')):d.effective==='openai'?'Voz directa OpenAI · '+Number(d.delay).toFixed(1)+' s':d.effective==='pending'?'Voz directa · esperando señal original':d.selected==='openai'&&d.reason?'Audio LiveAvatar · respaldo: '+d.reason:'Audio LiveAvatar';uniAudioControls();}
@@ -1114,7 +1114,7 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
    const eventText=texts[0].trim()?texts[0]:neutralEvent;
    const source=texts[1].trim()?{knowledgeText:texts[1]}:{mobilePreset:true};
    await bridge.prepare({mode:'unieco',eventText,...source});if(run!==s)return;
-   bridge.configureStandaloneAudio(uniAudioChoice(),uniAudioDelay,!s.mobile&&!appEntry&&!legacyMobile);
+   bridge.configureStandaloneAudio(uniAudioChoice(),uniAudioDelay,true);
    const started=performance.now();
    s.tick=()=>{const t=Math.floor((performance.now()-started)/1000);q('Time').textContent='Desde avatar listo · '+Math.floor(t/60)+' min '+(t%60)+' s · incluye pausas, no mide créditos';};
    s.tick();s.clock=setInterval(s.tick,1000);

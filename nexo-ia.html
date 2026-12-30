@@ -5,9 +5,9 @@ main{position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;d
 #setup{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:9px;width:min(90%,420px);text-align:center}
 #setup[hidden]{display:none!important}#activate{border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:46px;border-radius:28px;padding:12px 24px;font:600 16px system-ui;cursor:pointer}
 #activate:focus-visible{outline:3px solid #82d9ff;outline-offset:4px}#activate:disabled{opacity:.45;cursor:wait}#notice{font-size:13px;margin:0;line-height:1.35;color:#c5ddf2}#notice:empty{display:none}
-#project{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:44px;border-radius:26px;padding:10px 24px;font:600 16px system-ui;cursor:pointer}
+ #project{border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:44px;border-radius:26px;padding:10px 24px;font:600 16px system-ui;cursor:pointer}
 #project[hidden]{display:none!important}#project:focus-visible{outline:3px solid #82d9ff;outline-offset:4px}
-</style></head><body><main><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital"></canvas><div id="setup"><button id="activate" type="button">▶ Activar Nexo</button><p id="notice" role="status" aria-live="polite"></p></div><button id="project" type="button" hidden>Proyectar pantalla</button></main><script>
+</style></head><body><main><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital"></canvas><div id="setup"><button id="activate" type="button">▶ Activar Nexo</button><button id="project" type="button" hidden>Proyectar pantalla</button><p id="notice" role="status" aria-live="polite"></p></div></main><script>
 'use strict';
 const $=id=>document.getElementById(id);
 let closed=false,session=null;
@@ -155,7 +155,7 @@ function render(t,g){
 })();
 const btn=$('activate'),setup=$('setup'),notice=$('notice'),project=$('project');
 const protocol='nexo-projection-v1';
-function projectUI(){project.hidden=stage||!session?.analyser||!!projectionWindow}
+function projectUI(){project.hidden=stage||!!session||!!projectionWindow;}
 function sendStage(type,payload={}){
  if(!projectionWindow||projectionWindow.closed)return false;
  try{projectionWindow.postMessage({protocol,token:projectionToken,type,...payload},location.origin);return true}catch{return false}
@@ -166,13 +166,13 @@ function sendControl(type){
 function forgetProjection(){projectionWindow=null;projectionToken=null;projectionReady=false;modernIA.reset();modernIA.sync();projectUI()}
 function verifyProjection(){if(projectionWindow?.closed)forgetProjection()}
 function openProjection(){
- if(stage||!session?.analyser)return;
+ if(stage||session||closed)return;
  verifyProjection();if(projectionWindow){projectionWindow.focus();return}
  projectionToken=crypto.randomUUID();
  const url=new URL(location.href);url.searchParams.set('projection',projectionToken);
  const w=window.open(url.href,'nexo-'+projectionToken,'popup,width=960,height=540');
  if(!w){projectionToken=null;project.textContent='Permite ventanas emergentes';return}
- projectionWindow=w;projectionReady=false;lastFrame=0;project.textContent='Proyectar pantalla';projectUI();
+ projectionWindow=w;projectionReady=false;lastFrame=0;project.textContent='Proyectar pantalla';notice.textContent='Regresa a esta ventana y pulsa Activar Nexo para conectar el audio.';projectUI();
 }
 function validVisual(v){
  const points=(p,n,minX,maxX,minY,maxY)=>Array.isArray(p)&&p.length===n&&p.every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite)&&a[0]>=minX&&a[0]<=maxX&&a[1]>=minY&&a[1]<=maxY);
@@ -201,7 +201,7 @@ function sample(x){if(session!==x||closed||stage)return;try{
  const rms=Math.min(1,Math.sqrt(sum/x.samples.length));if(projectionReady){const now=performance.now();if(!lastFrame||now-lastFrame>=33){lastFrame=now;sendStage('frame',{rms,visual:modernIA.visual(x.samples,x.bands,rms)})}}
  else modernIA.feed(x,rms)
  }catch{release('Se interrumpió la señal. Vuelve a activarla.')}}
-async function activate(){if(stage||session||closed)return;const x={};session=x;btn.disabled=true;notice.textContent='Selecciona la pestaña de ChatGPT y marca compartir audio.';
+async function activate(){if(stage||session||closed)return;const x={};session=x;projectUI();btn.disabled=true;notice.textContent='Selecciona la pestaña de ChatGPT y marca compartir audio.';
 try{if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Abre esta pantalla en Chrome de Mac o PC.');
 x.ctx=new AudioContext();const resumed=x.ctx.resume();resumed.catch(()=>{});
 const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
@@ -217,7 +217,7 @@ btn.addEventListener('click',()=>void activate());
 document.addEventListener('visibilitychange',()=>modernIA.sync());
 if(stage){
  setup.hidden=true;project.hidden=true;
- const canvas=$('modernIACanvas');canvas.addEventListener('click',()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{})});
+ const canvas=$('modernIACanvas');canvas.addEventListener('click',()=>{if(!document.fullscreenElement)document.querySelector('main').requestFullscreen?.().catch(()=>{})});
  setInterval(()=>{if(lastPacket&&performance.now()-lastPacket>800){lastPacket=0;modernIA.reset()}},250);
  sendControl('ready');
 }else{projectUI()}

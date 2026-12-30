@@ -252,6 +252,26 @@ html.local-stage.local-force-white,
 html.local-stage.local-force-white :is(body,#presentation){
  background:#fff!important;transition:none!important
 }
+
+/* Dark IA glass keeps controls discreet without compromising legibility or focus. */
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls{
+ background:rgba(9,24,43,.70);border-color:rgba(125,181,231,.25);
+ color:#c9e2fa;box-shadow:0 6px 22px rgba(0,0,0,.20)
+}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls:is(:hover,:focus-within,:has(.status.error),:has(details[open])){
+ background:rgba(12,31,51,.94);border-color:rgba(151,198,239,.52);box-shadow:0 6px 22px rgba(0,0,0,.26)
+}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .toolbar :is(button,select,a){
+ background:rgba(61,103,151,.20);border-color:rgba(145,190,235,.18);color:#d4e9ff
+}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .toolbar :is(button,select,a):is(:hover,:focus-visible){
+ background:rgba(78,127,184,.43);border-color:#6caee9
+}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .toolbar select option{background:#12253b;color:#d4e9ff}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls :is(#localSceneStatus,.status:not(.error),details,.stats){color:#bed6ed}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .status.ok,
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .toolbar :is(.call,#localEnter){color:#9de6b6}
+html:not(.local-force-white) #presentation:not(.production) #screen.ia~#localControls .toolbar :is(.hangup,#localWhite){color:#ff99aa}
 </style></head><body><main id="presentation">
 <div class="screen ia" id="screen"><div id="iaVisual" class="ia-visual"><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital de voz"></canvas><div class="ia-grid"></div><svg class="ia-signal" viewBox="0 0 1200 380" preserveAspectRatio="none" aria-hidden="true"><g id="iaSpectrum"><line class="ia-spectrum" x1="30.00" y1="188" x2="30.00" y2="192"/><line class="ia-spectrum" x1="54.26" y1="188" x2="54.26" y2="192"/><line class="ia-spectrum" x1="78.51" y1="188" x2="78.51" y2="192"/><line class="ia-spectrum" x1="102.77" y1="188" x2="102.77" y2="192"/><line class="ia-spectrum" x1="127.02" y1="188" x2="127.02" y2="192"/><line class="ia-spectrum" x1="151.28" y1="188" x2="151.28" y2="192"/><line class="ia-spectrum" x1="175.53" y1="188" x2="175.53" y2="192"/><line class="ia-spectrum" x1="199.79" y1="188" x2="199.79" y2="192"/><line class="ia-spectrum" x1="224.04" y1="188" x2="224.04" y2="192"/><line class="ia-spectrum" x1="248.30" y1="188" x2="248.30" y2="192"/><line class="ia-spectrum" x1="272.55" y1="188" x2="272.55" y2="192"/><line class="ia-spectrum" x1="296.81" y1="188" x2="296.81" y2="192"/><line class="ia-spectrum" x1="321.06" y1="188" x2="321.06" y2="192"/><line class="ia-spectrum" x1="345.32" y1="188" x2="345.32" y2="192"/><line class="ia-spectrum" x1="369.57" y1="188" x2="369.57" y2="192"/><line class="ia-spectrum" x1="393.83" y1="188" x2="393.83" y2="192"/><line class="ia-spectrum" x1="418.09" y1="188" x2="418.09" y2="192"/><line class="ia-spectrum" x1="442.34" y1="188" x2="442.34" y2="192"/><line class="ia-spectrum" x1="466.60" y1="188" x2="466.60" y2="192"/><line class="ia-spectrum" x1="490.85" y1="188" x2="490.85" y2="192"/><line class="ia-spectrum" x1="515.11" y1="188" x2="515.11" y2="192"/><line class="ia-spectrum" x1="539.36" y1="188" x2="539.36" y2="192"/><line class="ia-spectrum" x1="563.62" y1="188" x2="563.62" y2="192"/><line class="ia-spectrum" x1="587.87" y1="188" x2="587.87" y2="192"/><line class="ia-spectrum" x1="612.13" y1="188" x2="612.13" y2="192"/><line class="ia-spectrum" x1="636.38" y1="188" x2="636.38" y2="192"/><line class="ia-spectrum" x1="660.64" y1="188" x2="660.64" y2="192"/><line class="ia-spectrum" x1="684.89" y1="188" x2="684.89" y2="192"/><line class="ia-spectrum" x1="709.15" y1="188" x2="709.15" y2="192"/><line class="ia-spectrum" x1="733.40" y1="188" x2="733.40" y2="192"/><line class="ia-spectrum" x1="757.66" y1="188" x2="757.66" y2="192"/><line class="ia-spectrum" x1="781.91" y1="188" x2="781.91" y2="192"/><line class="ia-spectrum" x1="806.17" y1="188" x2="806.17" y2="192"/><line class="ia-spectrum" x1="830.43" y1="188" x2="830.43" y2="192"/><line class="ia-spectrum" x1="854.68" y1="188" x2="854.68" y2="192"/><line class="ia-spectrum" x1="878.94" y1="188" x2="878.94" y2="192"/><line class="ia-spectrum" x1="903.19" y1="188" x2="903.19" y2="192"/><line class="ia-spectrum" x1="927.45" y1="188" x2="927.45" y2="192"/><line class="ia-spectrum" x1="951.70" y1="188" x2="951.70" y2="192"/><line class="ia-spectrum" x1="975.96" y1="188" x2="975.96" y2="192"/><line class="ia-spectrum" x1="1000.21" y1="188" x2="1000.21" y2="192"/><line class="ia-spectrum" x1="1024.47" y1="188" x2="1024.47" y2="192"/><line class="ia-spectrum" x1="1048.72" y1="188" x2="1048.72" y2="192"/><line class="ia-spectrum" x1="1072.98" y1="188" x2="1072.98" y2="192"/><line class="ia-spectrum" x1="1097.23" y1="188" x2="1097.23" y2="192"/><line class="ia-spectrum" x1="1121.49" y1="188" x2="1121.49" y2="192"/><line class="ia-spectrum" x1="1145.74" y1="188" x2="1145.74" y2="192"/><line class="ia-spectrum" x1="1170.00" y1="188" x2="1170.00" y2="192"/></g><path id="iaWaveGlow" class="wave glow" d="M0 190 L1200 190"/><path id="iaWaveBack" class="wave secondary" d="M0 190 L1200 190"/><path id="iaWave" class="wave main" d="M0 190 L1200 190"/></svg><div id="iaHud" class="ia-hud"><div class="energy-aura" aria-hidden="true"></div><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true" focusable="false"><defs>
 <radialGradient id="nexoCore"><stop stop-color="#07172c"/><stop offset=".65" stop-color="#030c18"/><stop offset="1" stop-color="#01050a"/></radialGradient>
@@ -606,7 +626,7 @@ btn.addEventListener('click',()=>{if(s)stop(s);else void start()});
 window.addEventListener('pagehide',()=>{modernIA.stop();selectAnimated(false);stopThree(true);if(s)stop(s)});window.addEventListener('pageshow',()=>{modernIA.sync();if(character.value==='animado'&&!bottleSelected&&(!localStage()||localVisible()))selectAnimated(true);if(character.value==='3d'&&!projectionMode&&(!localStage()||localVisible())&&!$('presentation').classList.contains('production')&&!threeRenderer)startThree()});
 
 document.addEventListener('visibilitychange',()=>modernIA.sync());
-const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-13', PROJECTION_BUILD='20261229-ia-mode-background-11';
+const projectionOrigin=location.origin, PROTO='NEXO-PROJECTION-13', PROJECTION_BUILD='20261229-ia-dark-glass-12';
 const PING_MS=160, WARN_MS=2400, LOST_MS=30000, PEER_TTL=3200;
 function validSession(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function makeSession(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')}
@@ -662,7 +682,7 @@ function applyLocalVisual(cmd,forceWhite=false){
   $('localSceneStatus').textContent='Fuera de escena';
   localSceneTimer=setTimeout(()=>{localSceneTimer=0;if(applied==='hidden'){selectAnimated(false);finishThreeHide()}},1100)
  }
- $('localEnter').disabled=applied==='visible';$('localExit').disabled=applied!=='visible';$('localWhite').disabled=applied==='white'&&(character.value!=='ia'||document.documentElement.classList.contains('local-force-white'));
+ $('localEnter').disabled=applied==='visible';$('localExit').disabled=applied!=='visible';const stopLabel=character.value==='ia'?'Ocultar inmediatamente':'Blanco inmediato';$('localWhite').setAttribute('aria-label',stopLabel);$('localWhite').title=stopLabel;$('localWhite').disabled=applied==='white';
 }
 
 function projectAck(){if(!sourcePeer||!validSession(sourceId))return;const capture=s?.ready?'ready':s?'pending':captureError?'error':'idle',signal=s?.ready?clamp(s.visualTarget||0):0;try{sourcePeer.postMessage({protocol:PROTO,type:'ack',id:sourceId,epoch:sourceEpoch,epochVersion:sourceEpochVersion,seq:receiveSeq,visual:applied,capture,rendererError:threeError,rendererReason:threeReason,signal:Math.round(signal*1000)/1000},projectionOrigin)}catch{}}
@@ -682,7 +702,7 @@ function receiveProjection(e){if(e.origin!==projectionOrigin)return;
  else if(m.visual==='white'&&command==='show')setProjectStatus('Proyección en blanco por seguridad. Pulsa Entrada a escena para reanudar.','error');else setProjectStatus('Proyección · esperando confirmación');updateProjectButtons()
 }
 window.addEventListener('message',receiveProjection);
-if(localStage()){initLocalControls();applyLocalVisual('white');$('localEnter').addEventListener('click',()=>applyLocalVisual('show'));$('localExit').addEventListener('click',()=>applyLocalVisual('hide'));$('localWhite').addEventListener('click',()=>applyLocalVisual('white',true))}
+if(localStage()){initLocalControls();applyLocalVisual('white');$('localEnter').addEventListener('click',()=>applyLocalVisual('show'));$('localExit').addEventListener('click',()=>applyLocalVisual('hide'));$('localWhite').addEventListener('click',()=>applyLocalVisual('white',character.value!=='ia'))}
 if(projectionMode){
  applyVisual('white');$('projectionCapture').addEventListener('click',()=>{if(applied==='setup'&&!s)void start()});if(sourcePeer&&validSession(sourceId))projectAck();
  projectionTimer=setInterval(()=>{if(threeHideDeadline&&performance.now()>=threeHideDeadline)finishThreeHide();if(receiveAt&&Date.now()-receiveAt>LOST_MS){latchRev=lastRevision;sourceEpoch=makeSession();sourceEpochVersion++;applyVisual('white');receiveAt=0}if(sourcePeer?.closed){latchRev=lastRevision;applyVisual('white');if(s)stop(s)}if(!receiveAt&&sourcePeer&&!sourcePeer.closed&&validSession(sourceId))projectAck()},200);

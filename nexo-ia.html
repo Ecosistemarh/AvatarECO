@@ -5,10 +5,15 @@ main{position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;d
 #setup{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:9px;width:min(90%,420px);text-align:center}
 #setup[hidden]{display:none!important}#activate{border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:46px;border-radius:28px;padding:12px 24px;font:600 16px system-ui;cursor:pointer}
 #activate:focus-visible{outline:3px solid #82d9ff;outline-offset:4px}#activate:disabled{opacity:.45;cursor:wait}#notice{font-size:13px;margin:0;line-height:1.35;color:#c5ddf2}#notice:empty{display:none}
-</style></head><body><main><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital"></canvas><div id="setup"><button id="activate" type="button">▶ Activar Nexo</button><p id="notice" role="status" aria-live="polite"></p></div></main><script>
+#project{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border:1px solid #6ab7ed;background:#102e55e6;color:#eef9ff;min-height:44px;border-radius:26px;padding:10px 24px;font:600 16px system-ui;cursor:pointer}
+#project[hidden]{display:none!important}#project:focus-visible{outline:3px solid #82d9ff;outline-offset:4px}
+</style></head><body><main><canvas id="modernIACanvas" role="img" aria-label="Nexo ECO, visualizador digital"></canvas><div id="setup"><button id="activate" type="button">▶ Activar Nexo</button><p id="notice" role="status" aria-live="polite"></p></div><button id="project" type="button" hidden>Proyectar pantalla</button></main><script>
 'use strict';
 const $=id=>document.getElementById(id);
 let closed=false,session=null;
+const stageToken=new URLSearchParams(location.search).get('projection');
+const stage=typeof stageToken==='string'&&/^[a-zA-Z0-9-]{16,80}$/.test(stageToken);
+let projectionWindow=null,projectionToken=null,projectionReady=false,lastPacket=0,lastFrame=0;
 function failVisual(){release('No se pudo iniciar la animación.');$('activate').disabled=true}
 const modernIA=(()=>{
  const canvas=$('modernIACanvas');
@@ -79,7 +84,7 @@ function render(t,g){
  if(showLine){
   // Exact prior Nexo IA signal equations and colors, fitted horizontally.
   const input=signalData||quiet;
-  const signal=previousSignal(input.samples,input.bands,input.rms);
+  const signal=input.visual||previousSignal(input.samples,input.bands,input.rms);
   const half=Math.min(w*.48,unit*.82),ys=unit*.00142;
   const mapX=x=>cx-half+x*half*2/1200,mapY=y=>cy+(y-190)*ys;
   const fade=color=>{
@@ -134,7 +139,7 @@ function render(t,g){
  ctx.font='italic 700 '+Math.round(unit*.083)+'px system-ui,-apple-system,sans-serif';ctx.fillStyle='#cf3440';ctx.fillText(right,x+wl+gap,cy);ctx.restore();
 }
 
- function allowed(){return !broken&&!document.hidden&&!closed}
+ function allowed(){return !broken&&!document.hidden&&!closed&&(stage||!projectionReady)}
  function fit(){const nw=canvas.clientWidth||canvas.getBoundingClientRect?.().width||0,nh=canvas.clientHeight||canvas.getBoundingClientRect?.().height||0;if(nw<=0||nh<=0)return false;const nd=Math.min(window.devicePixelRatio||1,1.5,1600/nw,2000/nh);if(w!==nw||h!==nh||nd!==dpr){w=nw;h=nh;dpr=nd;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));ctx.setTransform(dpr,0,0,dpr,0,0)}return true}
  function pause(){if(frame)cancelAnimationFrame(frame);frame=0;last=0;amplitude=0;signalData=null}
  function cancelExit(){if(exitTimer)clearTimeout(exitTimer);exitTimer=0}
@@ -144,14 +149,59 @@ function render(t,g){
  function pulse(t){frame=0;if(!allowed()){sync();return}try{if(t-last>=33||!last){last=t;if(fit()){const target=signalData?Math.max(0,Math.min(1,(signalData.rms-.009)*16)):0;amplitude+=(target-amplitude)*(target>amplitude?.48:.16);if(amplitude<.002)amplitude=0;render(t,geometry(t,amplitude,w,h));draws++}}frame=requestAnimationFrame(pulse)}catch{fallback()}}
  function sync(){if(!allowed()){stop();return false}cancelExit();if(frame)return true;try{if(!ctx)ctx=canvas.getContext?.('2d',{alpha:false});if(!ctx){fallback();return false}document.documentElement.classList.add('ia-modern');if(fit()){render(performance.now(),geometry(performance.now(),amplitude,w,h));draws++}frame=requestAnimationFrame(pulse);return true}catch{fallback();return false}}
  function feed(x,rms){if(!allowed()||!sync())return false;signalData={samples:x.samples,bands:x.bands,rms};return true}
+ function feedVisual(visual,rms){if(!allowed()||!sync())return false;signalData={visual,rms};return true}
  function reset(){signalData=null;amplitude=0}
- return {sync,stop,feed,reset,active:()=>!!frame,draws:()=>draws,level:()=>amplitude};
+ return {sync,stop,feed,feedVisual,visual:previousSignal,reset,active:()=>!!frame,draws:()=>draws,level:()=>amplitude};
 })();
-const btn=$('activate'),setup=$('setup'),notice=$('notice');
-function setSetup(msg=''){setup.hidden=false;notice.textContent=msg;btn.disabled=false}
-function release(msg=''){let x=session;session=null;if(x){clearInterval(x.timer);try{x.source?.disconnect();x.analyser?.disconnect();x.silent?.disconnect()}catch{}x.capture?.getTracks().forEach(t=>{t.onended=null;t.stop()});x.ctx?.close().catch(()=>{})}modernIA.reset();if(!closed)setSetup(msg)}
-function sample(x){if(session!==x||closed)return;try{x.analyser.getFloatTimeDomainData(x.samples);x.analyser.getByteFrequencyData(x.bands);let sum=0;for(const v of x.samples)sum+=v*v;modernIA.feed(x,Math.sqrt(sum/x.samples.length))}catch{release('Se interrumpió la señal. Vuelve a activarla.')}}
-async function activate(){if(session||closed)return;const x={};session=x;btn.disabled=true;notice.textContent='Selecciona la pestaña de ChatGPT y marca compartir audio.';
+const btn=$('activate'),setup=$('setup'),notice=$('notice'),project=$('project');
+const protocol='nexo-projection-v1';
+function projectUI(){project.hidden=stage||!session?.analyser||!!projectionWindow}
+function sendStage(type,payload={}){
+ if(!projectionWindow||projectionWindow.closed)return false;
+ try{projectionWindow.postMessage({protocol,token:projectionToken,type,...payload},location.origin);return true}catch{return false}
+}
+function sendControl(type){
+ try{window.opener?.postMessage({protocol,token:stageToken,type},location.origin)}catch{}
+}
+function forgetProjection(){projectionWindow=null;projectionToken=null;projectionReady=false;modernIA.reset();modernIA.sync();projectUI()}
+function verifyProjection(){if(projectionWindow?.closed)forgetProjection()}
+function openProjection(){
+ if(stage||!session?.analyser)return;
+ verifyProjection();if(projectionWindow){projectionWindow.focus();return}
+ projectionToken=crypto.randomUUID();
+ const url=new URL(location.href);url.searchParams.set('projection',projectionToken);
+ const w=window.open(url.href,'nexo-'+projectionToken,'popup,width=960,height=540');
+ if(!w){projectionToken=null;project.textContent='Permite ventanas emergentes';return}
+ projectionWindow=w;projectionReady=false;lastFrame=0;project.textContent='Proyectar pantalla';projectUI();
+}
+function validVisual(v){
+ const points=(p,n,minX,maxX,minY,maxY)=>Array.isArray(p)&&p.length===n&&p.every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite)&&a[0]>=minX&&a[0]<=maxX&&a[1]>=minY&&a[1]<=maxY);
+ return v&&points(v.d,121,0,1200,85,295)&&points(v.back,121,0,1200,105,275)&&points(v.spectrum,48,30,1170,2,110.01)
+}
+window.addEventListener('message',event=>{
+ if(event.origin!==location.origin)return;
+ const m=event.data;if(!m||m.protocol!==protocol)return;
+ if(stage){
+  if(event.source!==window.opener||m.token!==stageToken)return;
+  if(m.type==='idle'){modernIA.reset();lastPacket=0;return}
+  if(m.type==='frame'&&Number.isFinite(m.rms)&&m.rms>=0&&m.rms<=1&&validVisual(m.visual)){
+   lastPacket=performance.now();modernIA.feedVisual(m.visual,m.rms);
+  }
+ }else{
+  if(event.source!==projectionWindow||m.token!==projectionToken)return;
+  if(m.type==='ready'){projectionReady=true;modernIA.stop();projectUI();if(!session?.analyser)sendStage('idle')}
+  if(m.type==='bye'){projectionReady=false;modernIA.reset();modernIA.sync();verifyProjection();projectUI()}
+ }
+});
+project.addEventListener('click',openProjection);
+function setSetup(msg=''){setup.hidden=stage;notice.textContent=msg;btn.disabled=false;projectUI()}
+function release(msg=''){let x=session;session=null;if(x){clearInterval(x.timer);try{x.source?.disconnect();x.analyser?.disconnect();x.silent?.disconnect()}catch{}x.capture?.getTracks().forEach(t=>{t.onended=null;t.stop()});x.ctx?.close().catch(()=>{})}modernIA.reset();if(!stage)sendStage('idle');if(!closed)setSetup(msg)}
+function sample(x){if(session!==x||closed||stage)return;try{
+ verifyProjection();x.analyser.getFloatTimeDomainData(x.samples);x.analyser.getByteFrequencyData(x.bands);let sum=0;for(const v of x.samples)sum+=v*v;
+ const rms=Math.min(1,Math.sqrt(sum/x.samples.length));if(projectionReady){const now=performance.now();if(!lastFrame||now-lastFrame>=33){lastFrame=now;sendStage('frame',{rms,visual:modernIA.visual(x.samples,x.bands,rms)})}}
+ else modernIA.feed(x,rms)
+ }catch{release('Se interrumpió la señal. Vuelve a activarla.')}}
+async function activate(){if(stage||session||closed)return;const x={};session=x;btn.disabled=true;notice.textContent='Selecciona la pestaña de ChatGPT y marca compartir audio.';
 try{if(!isSecureContext||!navigator.mediaDevices?.getDisplayMedia)throw Error('Abre esta pantalla en Chrome de Mac o PC.');
 x.ctx=new AudioContext();const resumed=x.ctx.resume();resumed.catch(()=>{});
 const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',width:{ideal:320},height:{ideal:180},frameRate:{ideal:1,max:5}},audio:{suppressLocalAudioPlayback:false},selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude'});
@@ -161,11 +211,17 @@ if(a.getSettings().suppressLocalAudioPlayback===true)throw Error('Chrome silenci
 for(const t of capture.getTracks())t.onended=()=>{if(session===x)release('La captura terminó. Vuelve a activar Nexo.')};
 await resumed;if(session!==x||closed)return;if(x.ctx.state!=='running')throw Error('No se habilitó el analizador de audio.');
 x.source=x.ctx.createMediaStreamSource(new MediaStream([a]));x.analyser=x.ctx.createAnalyser();x.analyser.fftSize=1024;x.analyser.smoothingTimeConstant=.72;x.silent=x.ctx.createGain();x.silent.gain.value=0;x.source.connect(x.analyser);x.analyser.connect(x.silent);x.silent.connect(x.ctx.destination);
-x.samples=new Float32Array(x.analyser.fftSize);x.bands=new Uint8Array(x.analyser.frequencyBinCount);if(!document.hidden&&!modernIA.sync())throw Error('No se pudo iniciar la animación.');setup.hidden=true;notice.textContent='';x.timer=setInterval(()=>sample(x),40);sample(x);
+x.samples=new Float32Array(x.analyser.fftSize);x.bands=new Uint8Array(x.analyser.frequencyBinCount);if(!document.hidden&&!projectionReady&&!modernIA.sync())throw Error('No se pudo iniciar la animación.');setup.hidden=true;notice.textContent='';projectUI();x.timer=setInterval(()=>sample(x),40);sample(x);
 }catch(e){if(session===x)release(e?.name==='NotAllowedError'?'Permiso cancelado. Pulsa Activar Nexo para volver a intentar.':e?.message||'No se pudo conectar el audio.')}}
 btn.addEventListener('click',()=>void activate());
 document.addEventListener('visibilitychange',()=>modernIA.sync());
-window.addEventListener('pagehide',()=>{closed=true;release();modernIA.stop()});
-window.addEventListener('pageshow',()=>{closed=false;modernIA.sync();if(!session)setSetup('')});
+if(stage){
+ setup.hidden=true;project.hidden=true;
+ const canvas=$('modernIACanvas');canvas.addEventListener('click',()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{})});
+ setInterval(()=>{if(lastPacket&&performance.now()-lastPacket>800){lastPacket=0;modernIA.reset()}},250);
+ sendControl('ready');
+}else{projectUI()}
+window.addEventListener('pagehide',()=>{closed=true;if(stage)sendControl('bye');else{try{projectionWindow?.close()}catch{}projectionWindow=null;projectionReady=false;release()}modernIA.stop()});
+window.addEventListener('pageshow',()=>{closed=false;modernIA.sync();if(stage)sendControl('ready');else if(!session)setSetup('')});
 modernIA.sync();
 </script></body></html>

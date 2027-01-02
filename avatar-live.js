@@ -1,4 +1,4 @@
-/* AvatarECO v3.0.6 — arranque único de consola en vivo. */
+/* AvatarECO v3.0.6 — arranque único de consola en vivo. Sofía auto única 2027-01-02. */
 (()=>{
 'use strict';
 const appEntry=location.origin==='https://ecosistemarh.github.io'&&(navigator.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches||new URLSearchParams(location.search).get('app')==='1');
@@ -33,32 +33,18 @@ async function retryEventClose(){
  finally{voiceEnding=false;render();}
 }
 
-let eventAudioRoute='avatar',eventAudioDelay=1.8,eventAudioNotice='Audio LiveAvatar · ruta predeterminada';
-try{const route=localStorage.getItem('AvatarECO.eventAudioRoute'),delay=Number(localStorage.getItem('AvatarECO.eventAudioDelay'));if($('ecoEventAudioRoute')&&['openai','auto'].includes(route))eventAudioRoute=route;if(delay>=.4&&delay<=3.5)eventAudioDelay=delay;}catch{}
+// Sofía: una sola salida elegible. La sincronía y el respaldo se resuelven automáticamente.
+const eventAudioRoute='auto',eventAudioDelay=1.8; // Parámetro interno de compatibilidad; no se ajusta manualmente.
+let eventAudioNotice='Voz directa OpenAI · automática';
 function updateEventAudioControls(){
- const route=$('ecoEventAudioRoute'),delay=$('ecoEventAudioDelay'),desc=$('ecoEventAudioStatus');if(!route||!delay||!desc)return;
- const blocked=!!(activeId||playPending||voiceEnding||presenceTask||live?.session?.pc);route.value=eventAudioRoute;route.disabled=blocked;delay.disabled=blocked||eventAudioRoute!=='openai';if(document.activeElement!==delay)delay.value=String(eventAudioDelay);
- const notice=eventAudioNotice+(blocked?' · Cambiar después de Stop.':'');if(desc.textContent!==notice)desc.textContent=notice;
+ const desc=$('ecoEventAudioStatus');if(desc&&desc.textContent!==eventAudioNotice)desc.textContent=eventAudioNotice;
 }
-function eventAudioNoticeForSelection(){eventAudioNotice=eventAudioRoute==='auto'?'Voz directa OpenAI automática · comparación local con LiveAvatar · respaldo si no coincide':eventAudioRoute==='openai'?'Voz directa OpenAI · retraso '+eventAudioDelay.toFixed(1)+' s · respaldo LiveAvatar si no hay señal confirmada':'Audio LiveAvatar · ruta predeterminada';}
-function setEventAudioFromControls(){
- if(activeId||playPending||voiceEnding||presenceTask||live?.session?.pc){updateEventAudioControls();return;}
- const route=$('ecoEventAudioRoute'),delay=$('ecoEventAudioDelay');eventAudioRoute=['openai','auto'].includes(route?.value)?route.value:'avatar';const d=Number(delay?.value);if(Number.isFinite(d)&&d>=.4&&d<=3.5)eventAudioDelay=Math.round(d*10)/10;
- try{localStorage.setItem('AvatarECO.eventAudioRoute',eventAudioRoute);localStorage.setItem('AvatarECO.eventAudioDelay',String(eventAudioDelay));}catch{}
- eventAudioNoticeForSelection();updateEventAudioControls();
-}
+function eventAudioNoticeForSelection(){eventAudioNotice='Voz directa OpenAI · automática';}
 function receiveEventAudioStatus(d){
- if(d.selected==='auto'){
-  if(d.effective==='auto-openai')eventAudioNotice=Number.isFinite(d.estimate)?'Voz directa automática · diferencia de audio medida '+(d.estimate/1000).toFixed(2)+' s (no imagen)':'Voz original de respaldo · '+(d.reason||'Sin sincronía comprobada');
-  else if(d.effective==='auto-avatar'||d.effective==='avatar')eventAudioNotice='Audio LiveAvatar · respaldo automático: '+(d.reason||'Coincidencia no confirmada');
-  else eventAudioNotice='Automática · '+(d.reason||'Esperando audio de referencia');
- }else if(d.effective==='openai')eventAudioNotice='Voz directa OpenAI · '+Number(d.delay).toFixed(1)+' s de retraso'+(Number.isFinite(d.estimate)?' · Aviso de inicio avatar '+(d.estimate/1000).toFixed(2)+' s (aprox., no movimiento medido)':'');
- else if(d.effective==='pending')eventAudioNotice='Voz directa OpenAI · comprobación de señal';
- else if(d.selected==='openai'&&d.reason)eventAudioNotice='Audio LiveAvatar · respaldo para esta intervención: '+d.reason;
- else eventAudioNotice='Audio LiveAvatar · ruta predeterminada';
+ eventAudioNotice=d.effective==='auto-openai'?'Voz directa OpenAI · automática':d.effective==='auto-avatar'||d.effective==='avatar'?'Voz automática · respaldo de audio temporal':'Voz automática · sincronizando';
  updateEventAudioControls();
 }
-$('ecoEventAudioRoute')?.addEventListener('change',setEventAudioFromControls);$('ecoEventAudioDelay')?.addEventListener('change',setEventAudioFromControls);eventAudioNoticeForSelection();
+eventAudioNoticeForSelection();
 
 byId=function(id){return live?.block.id===id?live.block:prepared?.block.id===id?prepared.block:manualBlock?.id===id?manualBlock:baseById(id);};
 function cueBlock(){return manualCue&&manualBlock?manualBlock:current();}
@@ -585,7 +571,7 @@ if(document.getElementById('tabUni')&&location.origin==='https://ecosistemarh.gi
  <div class="uTools"><label id="uLabel" for="uText"></label><button id="uImport">Importar texto</button><input type="file" accept=".txt" hidden id="uFile"><button id="uExport">Exportar texto</button><button id="uClear">Borrar</button></div>
  <textarea id="uText" autocomplete="off" spellcheck="false"></textarea>
  <div class="uHint">Evento y Conocimiento comparten 16 384 tokens con las reglas. Se comprueban antes de activar el avatar. Guardado local sin cifrar. Usa un equipo de confianza. Al iniciar, ambos textos se envían al motor de voz.</div></div>
- <div class="uFoot"><div class="uAudio" role="group" aria-label="Salida de voz UniECO"><label id="uAudioRouteLabel" for="uAudioRoute">Voz</label><select id="uAudioRoute"><option value="avatar">Audio LiveAvatar</option><option value="openai">Voz directa OpenAI</option></select><label id="uAudioDelayLabel" for="uAudioDelay" hidden>Retraso (s)</label><input id="uAudioDelay" hidden type="number" min="0.4" max="3.5" step="0.1" value="0.4" disabled><small id="uAudioStatus" role="status">Audio LiveAvatar</small></div><div class="uState"><span id="uSignal" aria-hidden="true" data-voice="off"></span><div><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div></div>
+ <div class="uFoot"><div class="uAudio" role="group" aria-label="Salida de voz UniECO"><small id="uAudioStatus" role="status">Voz directa OpenAI · automática</small></div><div class="uState"><span id="uSignal" aria-hidden="true" data-voice="off"></span><div><div id="uStatus" role="status"></div><small id="uTime">La pausa silencia el audio y mantiene la sesión abierta.</small></div></div>
  <div class="uControls"><button class="primary" id="uStart">Iniciar diálogo</button><button id="uPlay" hidden>Activar audio</button><button id="uMic">Silenciar micrófono</button><button id="uFloor">Tomar la palabra</button><button id="uPause">Pausar</button><button id="uEnd">Terminar</button></div></div>`;
  const marks=document.querySelector('header .ecoMarks');
  if(marks)panel.querySelector('.uMark').replaceWith(marks.cloneNode(true));
@@ -611,23 +597,16 @@ Si te llaman por tu nombre, escucha. Responde la aclaración y retoma desde el p
  let checking=false;
  const names=['Evento','Conocimiento'],dirty=[false,false],key=i=>'AvatarECO.uni.v1.'+i;
  let tab=0,run=null,closing=false,mobile=false;
- let uniAudioRoute='avatar',uniAudioDelay=.4,uniAudioNotice='Audio LiveAvatar';
- try{const route=localStorage.getItem('AvatarECO.standaloneUniAudioRoute'),delay=Number(localStorage.getItem('AvatarECO.standaloneUniAudioDelay'));if(route==='openai')uniAudioRoute=route;if(delay>=.4&&delay<=3.5)uniAudioDelay=delay;}catch{}
- const uniDesktopAuto=()=>!mobile&&!appEntry&&!legacyMobile;
- let uniDesktopTrial=false;
- function uniAudioChoice(){return !uniDesktopAuto()||uniDesktopTrial?'auto':uniAudioRoute;}
- function uniAudioSelectionNotice(){uniAudioNotice=uniAudioChoice()==='auto'?(uniDesktopAuto()?'Voz directa OpenAI · automática (ensayo) · respaldo LiveAvatar':'Voz directa OpenAI · automática'):uniAudioRoute==='openai'?'Voz directa OpenAI · '+uniAudioDelay.toFixed(1)+' s · respaldo LiveAvatar':'Audio LiveAvatar';}
- function uniAudioLocked(){return closing||!!(run&&(!run.mobile||run.touched));}
- function uniAudioControls(){const lock=uniAudioLocked(),route=q('AudioRoute'),delay=q('AudioDelay');const handset=!uniDesktopAuto();route.hidden=q('AudioRouteLabel').hidden=handset;route.disabled=lock||handset;const extra=route.querySelector('option[value=auto]');if(!extra){const o=document.createElement('option');o.value='auto';o.textContent='Voz directa OpenAI · automática (ensayo)';route.append(o);}route.value=uniAudioChoice();const manual=route.value==='openai';const manualOption=route.querySelector('option[value=openai]');if(manualOption)manualOption.textContent=handset?'Voz directa OpenAI · manual':'Voz directa OpenAI';delay.hidden=q('AudioDelayLabel').hidden=handset;delay.disabled=lock||!manual;if(document.activeElement!==delay)delay.value=String(uniAudioDelay);const status=q('AudioStatus'),text=uniAudioNotice+(lock&&!handset?' · Cambiar al finalizar.':'');if(status.textContent!==text)status.textContent=text;}
- function uniAudioChanged(){if(!uniDesktopAuto()||uniAudioLocked()){uniAudioControls();return;}const selected=q('AudioRoute').value,route=selected==='auto'?'auto':selected==='openai'?'openai':'avatar',d=Number(q('AudioDelay').value),delay=Number.isFinite(d)&&d>=.4&&d<=3.5?Math.round(d*10)/10:uniAudioDelay;
-  try{if(run?.bridge?.mode==='unieco')run.bridge.configureStandaloneAudio(route,delay,true);}catch{uniAudioControls();return;}
-  uniDesktopTrial=route==='auto';
-  if(route==='auto'){uniAudioSelectionNotice();uniAudioControls();return;}
-  uniAudioRoute=route;uniAudioDelay=delay;try{localStorage.setItem('AvatarECO.standaloneUniAudioRoute',route);localStorage.setItem('AvatarECO.standaloneUniAudioDelay',String(delay));}catch{}uniAudioSelectionNotice();uniAudioControls();}
- function uniAudioStatus(d){uniAudioNotice=d.selected==='auto'?(uniDesktopAuto()?(d.effective==='auto-openai'?'Voz directa OpenAI · '+(Number.isFinite(d.estimate)?'ajuste '+(d.estimate/1000).toFixed(2)+' s':'sin referencia confirmada'):d.effective==='auto-wait'?'Voz automática · '+d.reason:'Audio LiveAvatar · respaldo'+(d.reason?': '+d.reason:'')):(d.effective==='auto-openai'?'Automático · voz OpenAI · '+(Number.isFinite(d.estimate)?'retraso estimado '+(d.estimate/1000).toFixed(2)+' s':'sin referencia confirmada'):d.effective==='auto-wait'?'Automático · '+d.reason:'Automático · respaldo LiveAvatar'+(d.reason?': '+d.reason:''))):d.effective==='openai'?'Voz directa OpenAI · '+Number(d.delay).toFixed(1)+' s':d.effective==='pending'?'Voz directa · esperando señal original':d.selected==='openai'&&d.reason?'Audio LiveAvatar · respaldo: '+d.reason:'Audio LiveAvatar';uniAudioControls();}
+ // La misma ruta única en escritorio, celular y PWA. Se ignoran preferencias antiguas.
+ const uniAudioDelay=.4; // Parámetro interno de compatibilidad; la sincronía automática calcula su ajuste.
+ let uniAudioNotice='Voz directa OpenAI · automática';
+ function uniAudioChoice(){return 'auto';}
+ function uniAudioSelectionNotice(){uniAudioNotice='Voz directa OpenAI · automática';}
+ function uniAudioControls(){const status=q('AudioStatus');if(status&&status.textContent!==uniAudioNotice)status.textContent=uniAudioNotice;}
+ function uniAudioStatus(d){uniAudioNotice=d.effective==='auto-openai'?'Voz directa OpenAI · automática':d.effective==='auto-avatar'||d.effective==='avatar'?'Voz automática · respaldo de audio temporal':'Voz automática · sincronizando';uniAudioControls();}
  function uniOutput(s,held,discardOnResume=false){if(!s?.bridge?.holdStandaloneOutput?.(held,discardOnResume)&&s?.video)s.video.muted=!!held;}
  function uniOutputAudible(s){return s.bridge?.standaloneConfigured?s.bridge.standaloneOutputAudible():!s.video.muted;}
- q('AudioRoute').onchange=q('AudioDelay').onchange=uniAudioChanged;uniAudioSelectionNotice();
+ uniAudioSelectionNotice();
  let waitingVisible=false;
  const micIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/><path class="slash" d="M2 2l20 20"/></svg>';
  q('Signal').innerHTML=micIcon;
